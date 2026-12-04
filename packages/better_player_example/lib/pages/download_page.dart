@@ -54,6 +54,14 @@ class _DownloadPageState extends State<DownloadPage> {
         return;
       }
       setState(() => _error = error.message);
+      // A platform without download support reports it from the platform
+      // interface with an Error instead of an Exception:
+      // ignore: avoid_catching_errors
+    } on UnimplementedError catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() => _error = error.message ?? 'Downloads are not available.');
     }
   }
 

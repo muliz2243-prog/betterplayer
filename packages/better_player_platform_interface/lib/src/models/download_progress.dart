@@ -7,7 +7,6 @@ import 'package:meta/meta.dart';
 /// engine does not know the size of the media, which is the normal case for
 /// DASH until the download finishes.
 @immutable
-@immutable
 class DownloadProgress {
   const DownloadProgress({
     required this.url,
