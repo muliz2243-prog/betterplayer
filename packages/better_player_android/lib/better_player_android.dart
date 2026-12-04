@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+// Internal setters bind to JNI companion properties without requiring getters.
 // ignore_for_file: avoid_setters_without_getters
 
 import 'package:better_player_android/src/better_player_android_jni.g.dart';
@@ -18,11 +19,7 @@ class BetterPlayerAndroid extends BetterPlayerPlatform {
 
   @override
   Future<void> setupLogCallback(
-    void Function({
-      required int levelIndex,
-      required String message,
-    })?
-    callback,
+    void Function({required int levelIndex, required String message})? callback,
   ) async {
     if (callback == null) {
       BetterPlayerApi.Companion.logCallback = null;
@@ -30,11 +27,8 @@ class BetterPlayerAndroid extends BetterPlayerPlatform {
     }
     final jniCallback = BetterPlayerLogCallback.implement(
       $BetterPlayerLogCallback(
-        onLog: (int level, JString message) {
-          callback(
-            levelIndex: level,
-            message: message.toDartString(),
-          );
+        onLog: (level, message) {
+          callback(levelIndex: level, message: message.toDartString());
         },
         onLog$async: true,
       ),
@@ -62,24 +56,34 @@ class BetterPlayerAndroid extends BetterPlayerPlatform {
     _players.remove(textureId);
 
     try {
-      _callbacks[textureId]?.release();
-    } catch (_) {}
+      final callback = _callbacks[textureId];
+      if (callback is JObject) {
+        callback.release();
+      }
+    } on Object {
+      // Ignored.
+    }
     _callbacks.remove(textureId);
 
-    _eventControllers[textureId]?.close();
+    unawaited(_eventControllers[textureId]?.close());
     _eventControllers.remove(textureId);
   }
 
   @override
-  Future<int?> create({
-    BufferingConfiguration? bufferingConfiguration,
-  }) async {
+  Future<int?> create({BufferingConfiguration? bufferingConfiguration}) async {
     final tempController = StreamController<VideoEvent>.broadcast();
+
+    void addEvent(VideoEvent event) {
+      if (!tempController.isClosed) {
+        tempController.add(event);
+      }
+    }
 
     final callback = buildCallback(
       $BetterPlayerCallback(
-        onInitialized: (int durationMs, int width, int height, JString? key) {
-          tempController.add(
+        onInitialized: (durationMs, width, height, key) {
+          if (tempController.isClosed) return;
+          addEvent(
             VideoEvent(
               eventType: VideoEventType.initialized,
               key: key?.toDartString(),
@@ -89,8 +93,9 @@ class BetterPlayerAndroid extends BetterPlayerPlatform {
           );
         },
         onInitialized$async: true,
-        onCompleted: (JString? key) {
-          tempController.add(
+        onCompleted: (key) {
+          if (tempController.isClosed) return;
+          addEvent(
             VideoEvent(
               eventType: VideoEventType.completed,
               key: key?.toDartString(),
@@ -99,19 +104,17 @@ class BetterPlayerAndroid extends BetterPlayerPlatform {
         },
         onCompleted$async: true,
         onPlay: () {
-          tempController.add(
-            const VideoEvent(eventType: VideoEventType.play, key: null),
-          );
+          addEvent(const VideoEvent(eventType: VideoEventType.play, key: null));
         },
         onPlay$async: true,
         onPause: () {
-          tempController.add(
+          addEvent(
             const VideoEvent(eventType: VideoEventType.pause, key: null),
           );
         },
         onPause$async: true,
-        onSeek: (int positionMs) {
-          tempController.add(
+        onSeek: (positionMs) {
+          addEvent(
             VideoEvent(
               eventType: VideoEventType.seek,
               key: null,
@@ -121,7 +124,7 @@ class BetterPlayerAndroid extends BetterPlayerPlatform {
         },
         onSeek$async: true,
         onBufferingStart: () {
-          tempController.add(
+          addEvent(
             const VideoEvent(
               eventType: VideoEventType.bufferingStart,
               key: null,
@@ -130,13 +133,13 @@ class BetterPlayerAndroid extends BetterPlayerPlatform {
         },
         onBufferingStart$async: true,
         onBufferingEnd: () {
-          tempController.add(
+          addEvent(
             const VideoEvent(eventType: VideoEventType.bufferingEnd, key: null),
           );
         },
         onBufferingEnd$async: true,
-        onBufferingUpdate: (int bufferedMs) {
-          tempController.add(
+        onBufferingUpdate: (bufferedMs) {
+          addEvent(
             VideoEvent(
               eventType: VideoEventType.bufferingUpdate,
               key: null,
@@ -151,19 +154,20 @@ class BetterPlayerAndroid extends BetterPlayerPlatform {
         },
         onBufferingUpdate$async: true,
         onPipStart: () {
-          tempController.add(
+          addEvent(
             const VideoEvent(eventType: VideoEventType.pipStart, key: null),
           );
         },
         onPipStart$async: true,
         onPipStop: () {
-          tempController.add(
+          addEvent(
             const VideoEvent(eventType: VideoEventType.pipStop, key: null),
           );
         },
         onPipStop$async: true,
-        onChangedSize: (int width, int height, JString? key) {
-          tempController.add(
+        onChangedSize: (width, height, key) {
+          if (tempController.isClosed) return;
+          addEvent(
             VideoEvent(
               eventType: VideoEventType.changedSize,
               key: key?.toDartString(),
@@ -172,27 +176,28 @@ class BetterPlayerAndroid extends BetterPlayerPlatform {
           );
         },
         onChangedSize$async: true,
-        onError:
-            (JString errorCode, JString errorMessage, JString errorDetails) {
-              tempController.addError(
-                PlatformException(
-                  code: errorCode.toDartString(),
-                  message: errorMessage.toDartString(),
-                  details: errorDetails.toDartString(),
-                ),
-              );
-            },
+        onError: (errorCode, errorMessage, errorDetails) {
+          if (tempController.isClosed) return;
+          tempController.addError(
+            PlatformException(
+              code: errorCode.toDartString(),
+              message: errorMessage.toDartString(),
+              details: errorDetails.toDartString(),
+            ),
+          );
+        },
         onError$async: true,
         onCues: (list) {},
         onCues$async: true,
         onCuesJson: (cuesJson) {
+          if (tempController.isClosed) return;
           final jsonStr = jStringConverter(cuesJson);
           if (jsonStr == null) return;
           try {
             final dynamic decoded = jsonDecode(jsonStr);
             if (decoded is List) {
               final cues = decoded.map((e) => e.toString()).toList();
-              tempController.add(
+              addEvent(
                 VideoEvent(
                   eventType: VideoEventType.captionUpdate,
                   key: null,
@@ -200,7 +205,9 @@ class BetterPlayerAndroid extends BetterPlayerPlatform {
                 ),
               );
             }
-          } catch (_) {}
+          } on Object {
+            // Ignored.
+          }
         },
         onCuesJson$async: true,
       ),
@@ -345,6 +352,9 @@ class BetterPlayerAndroid extends BetterPlayerPlatform {
     BetterPlayerApi.Companion.preCacheCallback = _preCacheCallback;
   }
 
+  static const int _defaultMaxCacheSize = 100 * 1024 * 1024;
+  static const int _defaultMaxCacheFileSize = 10 * 1024 * 1024;
+
   @override
   Future<void> preCache(
     DataSource dataSource,
@@ -352,11 +362,20 @@ class BetterPlayerAndroid extends BetterPlayerPlatform {
     void Function(PreCacheProgress progress)? onProgress,
   }) async {
     ensurePreCacheCallbackConfigured();
+    final rawMaxCacheSize = dataSource.cacheConfiguration?.maxCacheSize ?? 0;
+    final rawMaxCacheFileSize =
+        dataSource.cacheConfiguration?.maxCacheFileSize ?? 0;
+    final maxCacheSize = rawMaxCacheSize > 0
+        ? rawMaxCacheSize
+        : _defaultMaxCacheSize;
+    final maxCacheFileSize = rawMaxCacheFileSize > 0
+        ? rawMaxCacheFileSize
+        : _defaultMaxCacheFileSize;
     jniPreCache(
       dataSource.uri ?? dataSource.asset ?? '',
       preCacheSize,
-      dataSource.cacheConfiguration?.maxCacheSize ?? 0,
-      dataSource.cacheConfiguration?.maxCacheFileSize ?? 0,
+      maxCacheSize,
+      maxCacheFileSize,
       dataSource.headers?.map((k, v) => MapEntry(k, v?.toString())),
       dataSource.cacheConfiguration?.key,
     );
@@ -454,10 +473,9 @@ class BetterPlayerAndroid extends BetterPlayerPlatform {
   @override
   Future<void> setScreenCaptureProtection({required bool enabled}) async {
     try {
-      await _channel.invokeMethod<void>(
-        'setScreenCaptureProtection',
-        {'enabled': enabled},
-      );
+      await _channel.invokeMethod<void>('setScreenCaptureProtection', {
+        'enabled': enabled,
+      });
     } on PlatformException catch (_) {}
   }
 
@@ -473,6 +491,20 @@ class BetterPlayerAndroid extends BetterPlayerPlatform {
       height ?? 0,
       bitrate ?? 0,
     );
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> getAudioTracks(int? textureId) async {
+    if (textureId == null) return const <Map<String, dynamic>>[];
+    final player = _players[textureId];
+    if (player == null) return const <Map<String, dynamic>>[];
+    final jsonStr = player.getAudioTracksJson();
+    try {
+      final decoded = jsonDecode(jsonStr) as List<dynamic>;
+      return decoded.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+    } on Object catch (_) {
+      return const <Map<String, dynamic>>[];
+    }
   }
 
   @override
@@ -496,7 +528,7 @@ class BetterPlayerAndroid extends BetterPlayerPlatform {
       return BetterPlayer.Companion.isPictureInPictureSupported(
         androidApplicationContext as Context,
       );
-    } catch (e) {
+    } on Object {
       return false;
     }
   }
@@ -631,6 +663,7 @@ abstract class BetterPlayerWrapper {
   );
   void setTrackParameters(int width, int height, int bitrate);
   void setAudioTrack(String name, int index);
+  String getAudioTracksJson();
   void setTextTrack(String name, int index);
   set mixWithOthers(bool mixWithOthers);
   void play();
@@ -646,9 +679,9 @@ abstract class BetterPlayerWrapper {
 }
 
 class NativeBetterPlayerWrapper implements BetterPlayerWrapper {
-  final BetterPlayer _player;
-
   NativeBetterPlayerWrapper(this._player);
+
+  final BetterPlayer _player;
 
   BetterPlayer get internalPlayer => _player;
 
@@ -718,6 +751,9 @@ class NativeBetterPlayerWrapper implements BetterPlayerWrapper {
       _player.setAudioTrack(name.toJString(), index);
 
   @override
+  String getAudioTracksJson() => _player.audioTracksJson.toDartString();
+
+  @override
   void setTextTrack(String name, int index) {
     _player.setTextTrack(name.toJString(), index);
   }
@@ -756,6 +792,6 @@ class NativeBetterPlayerWrapper implements BetterPlayerWrapper {
 
   @override
   void setMatchFrameRate(bool matchFrameRate) {
-    (_player as dynamic).setMatchFrameRate(matchFrameRate);
+    _player.matchFrameRate = matchFrameRate;
   }
 }

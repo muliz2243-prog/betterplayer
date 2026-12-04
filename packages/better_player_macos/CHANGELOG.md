@@ -1,3 +1,22 @@
+## 1.10.0
+- Fixed: Uncached sources now honor `videoExtension` through the public `AVURLAssetOverrideMIMETypeKey` on macOS 14+, so files without an extension can play. The MIME type comes from the existing `CacheManager` lookup (by @Henry-Hiles).
+
+## 1.9.0
+- Fixed: Video stutters when it resumes from Picture in Picture, and a video paused from the PiP controls can resume on its own. The stall check and `updatePlayingState` no longer force `playImmediately(atRate:)` while AVKit plays or buffers in PiP, and `isPlaying` now follows the PiP play and pause controls (by @Marionetista).
+- Added: `FlutterFramework` dependency to `Package.swift` for Swift Package Manager support (by @hellohuanlin).
+- Updated: Bumped `better_player_platform_interface` constraint to `^1.8.0` to resolve constructor compatibility during dependency lower-bound analysis.
+
+## 1.8.0
+- Added: `getAudioTracks` implementation to query audible options on AVPlayer's current media asset.
+- Updated: Increased playback speed ceiling from `4.0` to `10.0` in `setSpeed`.
+
+## 1.7.0
+- [BREAKING_CHANGE] Fixed: Resolved FairPlay key loading thread deadlocks by removing blocking `DispatchSemaphore`, made `assetId` strictly local per request to prevent race conditions, added thread-safe certificate caching with in-flight request deduplication, and scoped EZDRM URL path rewriting to EZDRM domains only. Non-EZDRM license servers now receive standard direct POST requests.
+- Fixed: CacheManager shared state race condition during concurrent pre-caching and dynamic maxCacheSize updates.
+
+## 1.6.1
+- Updated: Modernized `analysis_options.yaml` to inherit root options and resolved static analysis lints.
+
 ## 1.6.0
 - Added: Native AirPlay route picker (`AVRoutePickerView`) and `externalPlaybackActive` KVO state stream.
 - Updated: Bumped `better_player_platform_interface` dependency to `^1.7.0`.
@@ -34,3 +53,4 @@
 
 ## 1.0.0
 - Added: Initial release of `better_player_macos` with native AVPlayer playback, `AppKitView` rendering, FFI bindings, and FairPlay DRM support.
+

@@ -74,7 +74,7 @@ PlayerDataSource dataSource = PlayerDataSource(
 ## Development Workflow
 - **Commit/Push Policy**: NEVER commit or push changes automatically. ALWAYS wait for explicit user approval before performing any Git commit or push operations.
 - **Git Hygiene**:
-  - NEVER create or change branches automatically. ALWAYS wait for explicit user instruction on which branch to use.
+  - When starting a task, use the branch specified by the user or create a new branch using standard naming conventions (`feat/`, `fix/`, `chore/`, `refactor/`, `docs/`, `test/`).
   - ALWAYS `git fetch origin master` and `git rebase origin/master` before starting any new task to ensure you are working on the latest code.
   - Ensure your branch history is clean and only contains commits relevant to the current task.
   - Use standard branch naming conventions based on the task type:
@@ -91,6 +91,7 @@ PlayerDataSource dataSource = PlayerDataSource(
 - **Error Resolution**: If `flutter analyze` reports issues, they MUST be fixed immediately before concluding the task.
 - **PR Completeness**: Before considering a task or bug fix finished, ensure the work is ready to be merged. This includes:
   - Adding a relevant entry to `CHANGELOG.md` under the `## Unreleased` header. If the header does not exist, create it at the very top of the file (following the Changelog Guidelines).
+  - Explicitly documenting any changes to previously released APIs or behaviors under `## Unreleased` with the `[BREAKING_CHANGE]` label and migration guidance.
   - Ensuring all tests pass and `flutter analyze` is clean.
   - Providing clear verification steps and, for bugs, the reproduction data source.
 
@@ -116,9 +117,16 @@ PlayerDataSource dataSource = PlayerDataSource(
   - **No Unwired or Placeholder Fields**: NEVER add unused or "future-proof" fields to models, configurations, or requests. Every public field or parameter MUST be wired end-to-end and covered by tests in the same change.
   - **Deterministic Persistent IDs**: NEVER use Dart's `Object.hashCode` or `String.hashCode` for persistent cache keys, file names, or native database IDs (Dart randomizes string hash codes per process run). Use the raw key/URL or a deterministic hash.
   - **No Em Dashes in Prose or Comments**: NEVER use Unicode em dashes (`—`) or double hyphens (`--`) in documentation, changelogs, PR/issue comments, or docstrings. Use a comma, colon, or parentheses instead.
+  - **No Shell Escape Corruption in Text & Changelogs**: NEVER use double-quoted PowerShell strings or string interpolation containing backticks (`) when writing or modifying Markdown, Changelogs, or documentation. In PowerShell, backticks before letters expand into control characters (e.g., `b expands to ASCII 0x08 Backspace producing `\x08etter_player`, and `a expands to ASCII 0x07 Bell producing `\x07ndroidx`), and a trailing backtick before a quote (`") escapes the quote. ALWAYS use single-quoted here-strings (@' ... '@), the `write_file`/`edit_file` tools, or Dart scripts to manipulate text. Ensure all markdown files and changelogs contain strictly printable UTF-8 characters without control characters or stripped leading letters.
+  - **Pubspec Topics Limit (pub.dev)**: Pub.dev enforces a hard limit of at most 5 topics per package. NEVER define more than 5 topics under `topics:` in any package's `pubspec.yaml`.
+  - **No AI Slop / Over-Descriptive Names**: Name variables, parameters, and methods the way a pragmatically lazy, sharp human developer writes them: short, clear, and direct (e.g., `items`, `id`, `url`, `res`, `err`, `play()`, `pause()`, `index`). NEVER generate verbose, bloated pseudo-literary prose names (e.g., `comprehensiveMediaSourceCollectionContainer`, `executePlaybackStateTransitionMechanism`, `orchestrateSlotEvictionCycle`). If a 1-2 word name is unambiguous in context, use it.
+  - **Breaking Changes to Released APIs**: Modifying, removing, or changing signatures of public APIs that were released in a previous version breaks existing users. When modifying previously released APIs:
+    - Strongly prefer maintaining backward compatibility where practical (e.g., keeping a deprecated alias if viable).
+    - If a breaking change is necessary (e.g., fixing architectural flaws or enforcing project-wide consistency), ALWAYS mark it with `[BREAKING_CHANGE]` in `CHANGELOG.md` under `## Unreleased` and provide clear migration instructions for developers upgrading from prior versions.
 
 ## Testing
 - **Async Operations**: Always `await` asynchronous calls in tests (e.g., `setupDataSource`, `play`, `pause`, `seekTo`).
+- **NEVER Run E2E Tests Locally**: Full E2E integration tests across all platforms (Android/iOS via Maestro, Web via Playwright, Linux, macOS, Windows, and Tizen) MUST NEVER be run locally. They run ONLY on CI/CD in GitHub Actions workflows. Local verification is strictly limited to unit tests (`flutter test test`) and static analysis (`flutter analyze .`).
 - **Mocking**: Use `BetterPlayerMockController` and `MockPlayerEngineController` for unit tests.
 - **Verification**: ALWAYS run tests using the following command at the workspace root or within the relevant package directory to efficiently identify failures and avoid token limit issues:
   - Use `flutter test` within a specific package directory (e.g., `cd packages/better_player; flutter test`).
@@ -155,8 +163,11 @@ PlayerDataSource dataSource = PlayerDataSource(
 ## Linux Architecture & Testing
 - **Rules Reference**: ALWAYS follow the guidelines in rules/linux.md when working with `better_player_linux` or implementing Linux E2E tests.
 
+## Tizen Architecture & Testing
+- **Rules Reference**: ALWAYS follow the guidelines in rules/tizen.md when working with `better_player_tizen` (note: this package is EXPERIMENTAL).
+
 ## Architecture
-- **Plugin-First Principle (Dart Extensions vs Federated Packages)**: Keep the core player lean by building high-level Dart features (like ads, analytics, or overlays) as modular components. However, **NEVER create new standalone native Flutter plugin packages** in `packages/` (e.g. `better_player_downloader`) that duplicate or depend on `:better_player_android` or `better_player_ios`. Native playback, caching, DRM, and media engine features MUST live inside the existing federated platform packages (`better_player_android`, `better_player_ios`, `better_player_macos`, `better_player_windows`, `better_player_linux`, `better_player_web`) and `better_player_platform_interface`.
+- **Plugin-First Principle (Dart Extensions vs Federated Packages)**: Keep the core player lean by building high-level Dart features (like ads, analytics, or overlays) as modular components. However, **NEVER create new standalone native Flutter plugin packages** in `packages/` (e.g. `better_player_downloader`) that duplicate or depend on `:better_player_android` or `better_player_ios`. Native playback, caching, DRM, and media engine features MUST live inside the existing federated platform packages (`better_player_android`, `better_player_ios`, `better_player_macos`, `better_player_windows`, `better_player_linux`, `better_player_tizen`, `better_player_web`) and `better_player_platform_interface`.
 - **FFI/JNI Over MethodChannel & Polling**: Native communication on Android and iOS/macOS uses `jnigen` and `swiftgen` FFI bindings (`BetterPlayerApi`). Do NOT introduce new `MethodChannel` bridges for native features, and NEVER use `Timer.periodic` in Dart to poll native state or progress; push updates from native via callbacks instead.
 - **Proactive Refactoring**: This is a legacy plugin that requires significant effort to align its architecture with modern best practices (e.g., modularization, separation of concerns). Be proactive when refactoring; don't just fix the immediate issue if you see an opportunity to improve the underlying structure and ensure it follows current Android, iOS, and Flutter standards.
 
@@ -178,12 +189,18 @@ PlayerDataSource dataSource = PlayerDataSource(
 - **Unreleased Section**: The `## Unreleased` header should ONLY be present when there are actual unreleased changes. If present, it MUST be at the very top of the changelog file, above all other version headers. Version headers MUST be ordered chronologically, with the most recent version at the top. If there are no unreleased changes, the `## Unreleased` header MUST NOT be present.
 - **Grouping**: Always group related or repetitive changes under a single concise entry in `## Unreleased` to avoid bloating.
 - **Labels**: Mark critical or API-breaking changes with the `[BREAKING_CHANGE]` label at the start of the line.
+- **Released APIs & Breaking Changes**: If you modify, rename, deprecate, or remove any public API, method signature (such as turning positional parameters into named parameters), constructor parameter, default value, or behavior that was **already released in an earlier version**, you MUST:
+  1. Add an entry under `## Unreleased` prefixed with `[BREAKING_CHANGE]`.
+  2. Clearly describe what previously released API or behavior changed.
+  3. Provide explicit migration guidance (for example: "Replace `insertDataSources(index, dataSources)` with `insertAll(index: index, sources: dataSources)`").
+  Never let modifications to previously released code land without documenting the breaking change and how to update code.
 - **Sections**: Use the following verbs to start entries:
   - `Added`: for new features.
   - `Updated`: for changes in existing functionality or dependencies.
   - `Fixed`: for bug fixes.
 - **Attribution**: If the work was done by a contributor, append `(by @username)` or `(by Name)` to the end of the entry.
 - **Sub-package Changelogs**: When updating changelogs, ensure you are updating the correct `CHANGELOG.md` for the package that actually changed (e.g., native changes go in `better_player_android/CHANGELOG.md` or `better_player_ios/CHANGELOG.md`).
+- **Character & Text Integrity**: Verify that changelog entries and PR descriptions contain no stray control bytes (such as `\x08` or `\x07`), no unprintable characters, and no corrupted identifiers missing leading characters (such as `etter_player` instead of `better_player`, or `ndroidx` instead of `androidx`).
 
 ## Release Management
 - **Versioning Strategy (Federated Architecture)**: The core package (`better_player` and `better_player_example`) maintains a SEPARATE versioning track from the federated sub-packages (`better_player_android`, `better_player_ios`, `better_player_platform_interface`).
@@ -191,7 +208,7 @@ PlayerDataSource dataSource = PlayerDataSource(
   - Sub-packages should only be bumped incrementally from their *own* current version (e.g., `1.1.0` -> `1.2.0`) based on their own unreleased changes.
 - **Preparation**: When asked to "Prepare a release for version X.Y.Z" (referring to the core package), the AI must:
   1. Update `version: X.Y.Z` in `packages/better_player/pubspec.yaml` and `packages/better_player_example/pubspec.yaml`, as well as `PlayerAboutConstants.version` in `packages/better_player/lib/src/core/player_about_constants.dart`.
-  2. Evaluate sub-packages (`android`, `ios`, `platform_interface`). If they have changes, bump their versions incrementally (e.g., to `A.B.C`) in their respective `pubspec.yaml` files.
+  2. Evaluate sub-packages (`android`, `ios`, `platform_interface`). If they have changes, bump their versions incrementally (e.g., to `A.B.C`) in their respective `pubspec.yaml` files. Ensure `topics:` in each bumped `pubspec.yaml` has at most 5 topics (pub.dev hard limit).
   3. Update `s.version = 'A.B.C'` in `packages/better_player_ios/ios/better_player_ios.podspec` to match the iOS sub-package version.
   4. Update the dependencies in `packages/better_player/pubspec.yaml` to point to the newly bumped `^A.B.C` versions of the sub-packages.
   5. Update `better_player: ^X.Y.Z` in the installation snippet of `docs/install.md`.

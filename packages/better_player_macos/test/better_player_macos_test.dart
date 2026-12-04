@@ -15,13 +15,13 @@ class MockBetterPlayer extends Mock implements BetterPlayerWrapper {}
 class MockCacheManager extends Mock {}
 
 class TestBetterPlayerMacOS extends BetterPlayerMacOS {
-  final MockBetterPlayer mockPlayer;
-  final MockCacheManager mockCacheManager;
-
   TestBetterPlayerMacOS({
     required this.mockPlayer,
     required this.mockCacheManager,
   });
+
+  final MockBetterPlayer mockPlayer;
+  final MockCacheManager mockCacheManager;
 
   @override
   Future<int?> create({BufferingConfiguration? bufferingConfiguration}) async {
@@ -121,15 +121,19 @@ void main() {
           ),
         ).called(1);
 
+        when(
+          () => mockPlayer.getAudioTracksJson(),
+        ).thenReturn('[{"index":0,"label":"English","language":"eng"}]');
+        final tracks = await macosPlayer.getAudioTracks(1);
+        expect(tracks, hasLength(1));
+        expect(tracks.first['label'], 'English');
+        verify(() => mockPlayer.getAudioTracksJson()).called(1);
+
         await macosPlayer.setAudioTrack(1, 'eng', 1);
-        verify(
-          () => mockPlayer.setAudioTrack(name: 'eng', index: 1),
-        ).called(1);
+        verify(() => mockPlayer.setAudioTrack(name: 'eng', index: 1)).called(1);
 
         await macosPlayer.setTextTrack(1, 'eng', 1);
-        verify(
-          () => mockPlayer.setTextTrack(name: 'eng', index: 1),
-        ).called(1);
+        verify(() => mockPlayer.setTextTrack(name: 'eng', index: 1)).called(1);
 
         await macosPlayer.setMixWithOthers(1, true);
         verify(
@@ -149,17 +153,13 @@ void main() {
       final absPos = await macosPlayer.getAbsolutePosition(1);
       expect(absPos, DateTime.fromMillisecondsSinceEpoch(1600000000000));
 
-      when(
-        () => mockPlayer.absolutePosition(),
-      ).thenReturn(8640000000000000);
+      when(() => mockPlayer.absolutePosition()).thenReturn(8640000000000000);
       expect(
         await macosPlayer.getAbsolutePosition(1),
         DateTime.fromMillisecondsSinceEpoch(8640000000000000),
       );
 
-      when(
-        () => mockPlayer.absolutePosition(),
-      ).thenReturn(8640000000000001);
+      when(() => mockPlayer.absolutePosition()).thenReturn(8640000000000001);
       expect(await macosPlayer.getAbsolutePosition(1), isNull);
 
       when(() => mockPlayer.absolutePosition()).thenReturn(0);
@@ -207,34 +207,31 @@ void main() {
       expect(macosPlayer.setDataSource(1, dataSource), completes);
     });
 
-    test(
-      'setDataSource forwards headers to wrapper',
-      () async {
-        await macosPlayer.create();
-        await macosPlayer.setDataSource(
-          1,
-          DataSource(
-            sourceType: DataSourceType.network,
-            uri: 'https://test.com',
-            headers: {'Authorization': 'Bearer token'},
-          ),
-        );
-        verify(
-          () => mockPlayer.setDataSourceURLString(
-            url: 'https://test.com',
-            key: any(named: 'key'),
-            certificateUrl: any(named: 'certificateUrl'),
-            licenseUrl: any(named: 'licenseUrl'),
-            headers: {'Authorization': 'Bearer token'},
-            useCache: any(named: 'useCache'),
-            cacheKey: any(named: 'cacheKey'),
-            cacheManager: any(named: 'cacheManager'),
-            overriddenDuration: any(named: 'overriddenDuration'),
-            videoExtension: any(named: 'videoExtension'),
-          ),
-        ).called(1);
-      },
-    );
+    test('setDataSource forwards headers to wrapper', () async {
+      await macosPlayer.create();
+      await macosPlayer.setDataSource(
+        1,
+        DataSource(
+          sourceType: DataSourceType.network,
+          uri: 'https://test.com',
+          headers: {'Authorization': 'Bearer token'},
+        ),
+      );
+      verify(
+        () => mockPlayer.setDataSourceURLString(
+          url: 'https://test.com',
+          key: any(named: 'key'),
+          certificateUrl: any(named: 'certificateUrl'),
+          licenseUrl: any(named: 'licenseUrl'),
+          headers: {'Authorization': 'Bearer token'},
+          useCache: any(named: 'useCache'),
+          cacheKey: any(named: 'cacheKey'),
+          cacheManager: any(named: 'cacheManager'),
+          overriddenDuration: any(named: 'overriddenDuration'),
+          videoExtension: any(named: 'videoExtension'),
+        ),
+      ).called(1);
+    });
 
     test(
       'setDataSource successfully delegates network URL to wrapper',
@@ -309,6 +306,142 @@ void main() {
     });
 
     test(
+      'setDataSource forwards FairPlay DRM certificate and license URLs to wrapper',
+      () async {
+        await macosPlayer.create();
+        const certUrl = 'https://fps.ezdrm.com/demo/cert.der';
+        const licUrl = 'https://fps.ezdrm.com/api/licenses/';
+        await macosPlayer.setDataSource(
+          1,
+          DataSource(
+            sourceType: DataSourceType.network,
+            uri: 'https://example.com/fairplay.m3u8',
+            drmConfiguration: const DrmConfiguration(
+              drmType: DrmType.fairplay,
+              certificateUrl: certUrl,
+              licenseUrl: licUrl,
+            ),
+          ),
+        );
+
+        verify(
+          () => mockPlayer.setDataSourceURLString(
+            url: 'https://example.com/fairplay.m3u8',
+            key: any(named: 'key'),
+            certificateUrl: certUrl,
+            licenseUrl: licUrl,
+            useCache: any(named: 'useCache'),
+            cacheKey: any(named: 'cacheKey'),
+            cacheManager: any(named: 'cacheManager'),
+            overriddenDuration: any(named: 'overriddenDuration'),
+            videoExtension: any(named: 'videoExtension'),
+          ),
+        ).called(1);
+      },
+    );
+
+    test(
+      'setDataSource with non-EZDRM custom FairPlay license URL forwards custom URL',
+      () async {
+        await macosPlayer.create();
+        const certUrl = 'https://license.custom-ksm.com/cert.der';
+        const licUrl = 'https://license.custom-ksm.com/fairplay/license';
+        await macosPlayer.setDataSource(
+          1,
+          DataSource(
+            sourceType: DataSourceType.network,
+            uri: 'https://example.com/fairplay.m3u8',
+            drmConfiguration: const DrmConfiguration(
+              drmType: DrmType.fairplay,
+              certificateUrl: certUrl,
+              licenseUrl: licUrl,
+            ),
+          ),
+        );
+
+        verify(
+          () => mockPlayer.setDataSourceURLString(
+            url: 'https://example.com/fairplay.m3u8',
+            key: any(named: 'key'),
+            certificateUrl: certUrl,
+            licenseUrl: licUrl,
+            useCache: any(named: 'useCache'),
+            cacheKey: any(named: 'cacheKey'),
+            cacheManager: any(named: 'cacheManager'),
+            overriddenDuration: any(named: 'overriddenDuration'),
+            videoExtension: any(named: 'videoExtension'),
+          ),
+        ).called(1);
+      },
+    );
+
+    test(
+      'setDataSource with FairPlay DRM and custom HTTP headers forwards both',
+      () async {
+        await macosPlayer.create();
+        const certUrl = 'https://fps.ezdrm.com/demo.cer';
+        const licUrl = 'https://fps.ezdrm.com/api/licenses/';
+        const headers = {'X-Custom-Auth': 'secret-token'};
+        await macosPlayer.setDataSource(
+          1,
+          DataSource(
+            sourceType: DataSourceType.network,
+            uri: 'https://example.com/protected.m3u8',
+            headers: headers,
+            drmConfiguration: const DrmConfiguration(
+              drmType: DrmType.fairplay,
+              certificateUrl: certUrl,
+              licenseUrl: licUrl,
+            ),
+          ),
+        );
+
+        verify(
+          () => mockPlayer.setDataSourceURLString(
+            url: 'https://example.com/protected.m3u8',
+            key: any(named: 'key'),
+            certificateUrl: certUrl,
+            licenseUrl: licUrl,
+            headers: headers,
+            useCache: any(named: 'useCache'),
+            cacheKey: any(named: 'cacheKey'),
+            cacheManager: any(named: 'cacheManager'),
+            overriddenDuration: any(named: 'overriddenDuration'),
+            videoExtension: any(named: 'videoExtension'),
+          ),
+        ).called(1);
+      },
+    );
+
+    test(
+      'setDataSource with null drmConfiguration passes null certificate and license URLs',
+      () async {
+        await macosPlayer.create();
+        await macosPlayer.setDataSource(
+          1,
+          DataSource(
+            sourceType: DataSourceType.network,
+            uri: 'https://example.com/clear.m3u8',
+          ),
+        );
+
+        verify(
+          () => mockPlayer.setDataSourceURLString(
+            url: 'https://example.com/clear.m3u8',
+            key: any(named: 'key'),
+            certificateUrl: null,
+            licenseUrl: null,
+            useCache: any(named: 'useCache'),
+            cacheKey: any(named: 'cacheKey'),
+            cacheManager: any(named: 'cacheManager'),
+            overriddenDuration: any(named: 'overriddenDuration'),
+            videoExtension: any(named: 'videoExtension'),
+          ),
+        ).called(1);
+      },
+    );
+
+    test(
       'handleInitialized emits initialized first, changedSize on positive size updates, and ignores non-positive dimensions',
       () async {
         final controller = StreamController<VideoEvent>.broadcast();
@@ -372,75 +505,69 @@ void main() {
       },
     );
 
-    test(
-      'setDataSource and dispose reset initialization tracking',
-      () async {
-        final controller = StreamController<VideoEvent>.broadcast();
-        macosPlayer.setEventControllerForTesting(
-          textureId: 1,
-          controller: controller,
-        );
+    test('setDataSource and dispose reset initialization tracking', () async {
+      final controller = StreamController<VideoEvent>.broadcast();
+      macosPlayer.setEventControllerForTesting(
+        textureId: 1,
+        controller: controller,
+      );
 
-        final events = <VideoEvent>[];
-        final subscription = controller.stream.listen(events.add);
+      final events = <VideoEvent>[];
+      final subscription = controller.stream.listen(events.add);
 
-        macosPlayer.handleInitialized(
-          textureId: 1,
-          durationMs: 1000,
-          width: 1920,
-          height: 1080,
-          key: 'key1',
-        );
-        await Future<void>.delayed(Duration.zero);
-        expect(events.last.eventType, VideoEventType.initialized);
+      macosPlayer.handleInitialized(
+        textureId: 1,
+        durationMs: 1000,
+        width: 1920,
+        height: 1080,
+        key: 'key1',
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(events.last.eventType, VideoEventType.initialized);
 
-        // setDataSource resets tracking
-        await macosPlayer.setDataSource(
-          1,
-          DataSource(
-            sourceType: DataSourceType.network,
-            uri: 'https://test.com',
-          ),
-        );
+      // setDataSource resets tracking
+      await macosPlayer.setDataSource(
+        1,
+        DataSource(sourceType: DataSourceType.network, uri: 'https://test.com'),
+      );
 
-        macosPlayer.handleInitialized(
-          textureId: 1,
-          durationMs: 2000,
-          width: 1280,
-          height: 720,
-          key: 'key2',
-        );
-        await Future<void>.delayed(Duration.zero);
-        expect(events.length, 2);
-        expect(events.last.eventType, VideoEventType.initialized);
+      macosPlayer.handleInitialized(
+        textureId: 1,
+        durationMs: 2000,
+        width: 1280,
+        height: 720,
+        key: 'key2',
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(events.length, 2);
+      expect(events.last.eventType, VideoEventType.initialized);
 
-        // dispose resets tracking
-        await macosPlayer.dispose(1);
-        final freshController = StreamController<VideoEvent>.broadcast();
-        macosPlayer.setEventControllerForTesting(
-          textureId: 1,
-          controller: freshController,
-        );
-        final freshEvents = <VideoEvent>[];
-        final freshSub = freshController.stream.listen(freshEvents.add);
+      // dispose resets tracking
+      await macosPlayer.dispose(1);
+      final freshController = StreamController<VideoEvent>.broadcast();
+      macosPlayer.setEventControllerForTesting(
+        textureId: 1,
+        controller: freshController,
+      );
+      final freshEvents = <VideoEvent>[];
+      final freshSub = freshController.stream.listen(freshEvents.add);
 
-        macosPlayer.handleInitialized(
-          textureId: 1,
-          durationMs: 3000,
-          width: 640,
-          height: 360,
-          key: 'key3',
-        );
-        await Future<void>.delayed(Duration.zero);
-        expect(freshEvents.length, 1);
-        expect(freshEvents.last.eventType, VideoEventType.initialized);
+      macosPlayer.handleInitialized(
+        textureId: 1,
+        durationMs: 3000,
+        width: 640,
+        height: 360,
+        key: 'key3',
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(freshEvents.length, 1);
+      expect(freshEvents.last.eventType, VideoEventType.initialized);
 
-        await subscription.cancel();
-        await controller.close();
-        await freshSub.cancel();
-        await freshController.close();
-      },
-    );
+      await subscription.cancel();
+      await controller.close();
+      await freshSub.cancel();
+      await freshController.close();
+    });
 
     test(
       'dispose cleans up callbacks map and handles null textureId',
@@ -453,13 +580,10 @@ void main() {
       },
     );
 
-    test(
-      'cleanupOrphanedPlayers disposes players matching numeric keys',
-      () {
-        macosPlayer.cleanupOrphanedPlayers(playersOverride: {1: Object()});
-        verify(() => mockPlayer.dispose()).called(1);
-      },
-    );
+    test('cleanupOrphanedPlayers disposes players matching numeric keys', () {
+      macosPlayer.cleanupOrphanedPlayers(playersOverride: {1: Object()});
+      verify(() => mockPlayer.dispose()).called(1);
+    });
 
     test(
       'cleanupOrphanedPlayers ignores non-matching or empty player maps',
@@ -480,7 +604,7 @@ void main() {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(
             const MethodChannel('better_player_macos'),
-            (MethodCall call) async {
+            (call) async {
               methodCalls.add(call);
               return null;
             },
@@ -508,7 +632,7 @@ void main() {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(
             const MethodChannel('better_player_macos'),
-            (MethodCall call) async {
+            (call) async {
               methodCalls.add(call);
               return null;
             },
@@ -534,7 +658,7 @@ void main() {
         events.add,
       );
 
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+      await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .handlePlatformMessage(
             'better_player_macos/external_playback_stream',
             const StandardMethodCodec().encodeSuccessEnvelope(true),
@@ -542,7 +666,7 @@ void main() {
           );
       await pumpEventQueue();
 
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+      await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .handlePlatformMessage(
             'better_player_macos/external_playback_stream',
             const StandardMethodCodec().encodeSuccessEnvelope(false),

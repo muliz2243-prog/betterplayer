@@ -111,7 +111,7 @@ void main() {
       logLevels = [];
       player = BetterPlayerWebPlayer(
         viewId: 'test_view',
-        onLog: ({required String message, int levelIndex = 0}) {
+        onLog: ({required message, levelIndex = 0}) {
           logs.add(message);
           logLevels.add(levelIndex);
         },
@@ -176,7 +176,7 @@ void main() {
 
         final p = BetterPlayerWebPlayer(
           viewId: 'test_attach_view',
-          onLog: ({required String message, int levelIndex = 0}) {},
+          onLog: ({required message, levelIndex = 0}) {},
           shakaPlayer: mockShaka as ShakaPlayer,
         );
         await p.initialize();
@@ -251,6 +251,86 @@ void main() {
       expect(
         fpsAdvanced.getProperty('serverCertificateUri'.toJS).dartify(),
         'https://cert.fairplay.com',
+      );
+    });
+
+    test('buildShakaConfig handles ClearKey DRM with client keys', () {
+      final dataSource = DataSource(
+        sourceType: DataSourceType.network,
+        uri: 'https://example.com/video.mp4',
+        drmConfiguration: const DrmConfiguration(
+          drmType: DrmType.clearKey,
+          clearKey:
+              '{"keys":[{"kty":"oct","kid":"hqoP3gYuVXuYk9VnhNFmTQ","k":"OXZp0CNKkAmPmi5jmamjtg"}]}',
+        ),
+      );
+
+      final config = player.buildShakaConfig(dataSource)!;
+      expect(config, isNotNull);
+
+      final drm = config.getProperty('drm'.toJS)! as JSObject;
+      final clearKeys = drm.getProperty('clearKeys'.toJS)! as JSObject;
+      expect(
+        clearKeys
+            .getProperty('86aa0fde062e557b9893d56784d1664d'.toJS)
+            .dartify(),
+        '397669d0234a90098f9a2e6399a9a3b6',
+      );
+    });
+
+    test('buildShakaConfig handles ClearKey DRM with base64url keys', () {
+      final dataSource = DataSource(
+        sourceType: DataSourceType.network,
+        uri: 'https://example.com/video.mp4',
+        drmConfiguration: const DrmConfiguration(
+          drmType: DrmType.clearKey,
+          clearKey:
+              '{"keys":[{"kty":"oct","kid":"3q2-796tvu_erb7v3q2-7w","k":"GGdTCRhnUwkYZ1MJGGdTCQ"}]}',
+        ),
+      );
+
+      final config = player.buildShakaConfig(dataSource)!;
+      expect(config, isNotNull);
+
+      final drm = config.getProperty('drm'.toJS)! as JSObject;
+      final clearKeys = drm.getProperty('clearKeys'.toJS)! as JSObject;
+      expect(
+        clearKeys
+            .getProperty('deadbeefdeadbeefdeadbeefdeadbeef'.toJS)
+            .dartify(),
+        '18675309186753091867530918675309',
+      );
+    });
+
+    test('buildShakaConfig handles ClearKey DRM with license server', () {
+      final dataSource = DataSource(
+        sourceType: DataSourceType.network,
+        uri: 'https://example.com/video.mp4',
+        drmConfiguration: const DrmConfiguration(
+          drmType: DrmType.clearKey,
+          licenseUrl: 'https://license.clearkey.com',
+          headers: {'Authorization': 'Bearer test_clearkey'},
+        ),
+      );
+
+      final config = player.buildShakaConfig(dataSource)!;
+      expect(config, isNotNull);
+
+      final drm = config.getProperty('drm'.toJS)! as JSObject;
+      final servers = drm.getProperty('servers'.toJS)! as JSObject;
+      expect(
+        servers.getProperty('org.w3.clearkey'.toJS).dartify(),
+        'https://license.clearkey.com',
+      );
+
+      final advanced = drm.getProperty('advanced'.toJS)! as JSObject;
+      final ckAdvanced =
+          advanced.getProperty('org.w3.clearkey'.toJS)! as JSObject;
+      final headers =
+          ckAdvanced.getProperty('licenseRequestHeaders'.toJS)! as JSObject;
+      expect(
+        headers.getProperty('Authorization'.toJS).dartify(),
+        'Bearer test_clearkey',
       );
     });
 
@@ -343,7 +423,7 @@ void main() {
 
       player = BetterPlayerWebPlayer(
         viewId: 'test_view',
-        onLog: ({required String message, int levelIndex = 0}) {
+        onLog: ({required message, levelIndex = 0}) {
           logs.add(message);
         },
         shakaPlayer: mockShaka as ShakaPlayer,
@@ -364,7 +444,7 @@ void main() {
 
       player = BetterPlayerWebPlayer(
         viewId: 'test_view',
-        onLog: ({required String message, int levelIndex = 0}) {
+        onLog: ({required message, levelIndex = 0}) {
           logs.add(message);
         },
         shakaPlayer: mockShaka as ShakaPlayer,
@@ -400,8 +480,7 @@ void main() {
 
       player = BetterPlayerWebPlayer(
         viewId: 'test_view',
-        onLog: ({required String message, int levelIndex = 0}) =>
-            logs.add(message),
+        onLog: ({required message, levelIndex = 0}) => logs.add(message),
         shakaPlayer: mockShaka as ShakaPlayer,
       );
 
@@ -424,8 +503,7 @@ void main() {
 
       player = BetterPlayerWebPlayer(
         viewId: 'test_view',
-        onLog: ({required String message, int levelIndex = 0}) =>
-            logs.add(message),
+        onLog: ({required message, levelIndex = 0}) => logs.add(message),
         shakaPlayer: mockShaka as ShakaPlayer,
       );
 
@@ -496,8 +574,7 @@ void main() {
 
       player = BetterPlayerWebPlayer(
         viewId: 'test_view',
-        onLog: ({required String message, int levelIndex = 0}) =>
-            logs.add(message),
+        onLog: ({required message, levelIndex = 0}) => logs.add(message),
         shakaPlayer: mockShaka as ShakaPlayer,
       );
 
@@ -546,8 +623,7 @@ void main() {
 
       player = BetterPlayerWebPlayer(
         viewId: 'test_view',
-        onLog: ({required String message, int levelIndex = 0}) =>
-            logs.add(message),
+        onLog: ({required message, levelIndex = 0}) => logs.add(message),
         shakaPlayer: mockShaka as ShakaPlayer,
       );
 
@@ -610,8 +686,7 @@ void main() {
 
       player = BetterPlayerWebPlayer(
         viewId: 'test_view',
-        onLog: ({required String message, int levelIndex = 0}) =>
-            logs.add(message),
+        onLog: ({required message, levelIndex = 0}) => logs.add(message),
         shakaPlayer: mockShaka as ShakaPlayer,
       );
 
@@ -678,8 +753,7 @@ void main() {
 
         player = BetterPlayerWebPlayer(
           viewId: 'test_view',
-          onLog: ({required String message, int levelIndex = 0}) =>
-              logs.add(message),
+          onLog: ({required message, levelIndex = 0}) => logs.add(message),
           shakaPlayer: mockShaka as ShakaPlayer,
         );
         await player.initialize();
@@ -725,8 +799,7 @@ void main() {
 
       player = BetterPlayerWebPlayer(
         viewId: 'test_view',
-        onLog: ({required String message, int levelIndex = 0}) =>
-            logs.add(message),
+        onLog: ({required message, levelIndex = 0}) => logs.add(message),
         shakaPlayer: mockShaka as ShakaPlayer,
       );
 
@@ -892,8 +965,7 @@ void main() {
 
       player = BetterPlayerWebPlayer(
         viewId: 'test_view',
-        onLog: ({required String message, int levelIndex = 0}) =>
-            logs.add(message),
+        onLog: ({required message, levelIndex = 0}) => logs.add(message),
         shakaPlayer: mockShaka as ShakaPlayer,
       );
 
@@ -923,8 +995,7 @@ void main() {
 
       player = BetterPlayerWebPlayer(
         viewId: 'test_view',
-        onLog: ({required String message, int levelIndex = 0}) =>
-            logs.add(message),
+        onLog: ({required message, levelIndex = 0}) => logs.add(message),
         shakaPlayer: mockShaka as ShakaPlayer,
       );
 
@@ -1160,7 +1231,7 @@ void main() {
 
           final p = BetterPlayerWebPlayer(
             viewId: 'test_remote_view',
-            onLog: ({required String message, int levelIndex = 0}) {},
+            onLog: ({required message, levelIndex = 0}) {},
           );
           p.videoElement = mockVideo as web.HTMLVideoElement;
 
@@ -1219,7 +1290,7 @@ void main() {
 
           final p = BetterPlayerWebPlayer(
             viewId: 'test_webkit_wireless_view',
-            onLog: ({required String message, int levelIndex = 0}) {},
+            onLog: ({required message, levelIndex = 0}) {},
           );
           p.videoElement = mockVideo as web.HTMLVideoElement;
 
@@ -1275,7 +1346,7 @@ void main() {
 
           final p = BetterPlayerWebPlayer(
             viewId: 'test_picker_view',
-            onLog: ({required String message, int levelIndex = 0}) {},
+            onLog: ({required message, levelIndex = 0}) {},
           );
           p.videoElement = mockVideo as web.HTMLVideoElement;
 
@@ -1292,6 +1363,99 @@ void main() {
           p.videoElement = mockVideo2 as web.HTMLVideoElement;
           await p.showExternalPlaybackPicker();
           expect(webkitPickerCalled, isTrue);
+        },
+      );
+
+      test(
+        'attachToContainer and onViewDisposed restore video element to previous container',
+        () {
+          final testPlayer = BetterPlayerWebPlayer(
+            viewId: 'test_container_view',
+            onLog: ({required message, levelIndex = 0}) {},
+          );
+          final realVideo =
+              web.document.createElement('video') as web.HTMLVideoElement;
+          testPlayer.videoElement = realVideo;
+
+          final div1 = web.document.createElement('div') as web.HTMLDivElement;
+          final div2 = web.document.createElement('div') as web.HTMLDivElement;
+          web.document.body?.appendChild(div1);
+          web.document.body?.appendChild(div2);
+
+          testPlayer.attachToContainer(div1);
+          expect(div1.contains(realVideo), isTrue);
+
+          testPlayer.attachToContainer(div2);
+          expect(div2.contains(realVideo), isTrue);
+
+          testPlayer.onViewDisposed();
+          expect(div1.contains(realVideo), isTrue);
+
+          div1.remove();
+          div2.remove();
+        },
+      );
+
+      test(
+        'setDataSource falls back to native videoElement when Shaka is null',
+        () async {
+          final savedShaka = globalContext['shaka'];
+          globalContext.delete('shaka'.toJS);
+          try {
+            final nativePlayer = BetterPlayerWebPlayer(
+              viewId: 'test_native_view',
+              onLog: ({required message, levelIndex = 0}) {},
+            );
+            await nativePlayer.initialize();
+
+            await nativePlayer.setDataSource(
+              DataSource(
+                sourceType: DataSourceType.network,
+                uri: 'https://example.com/video.mp4',
+              ),
+            );
+            expect(
+              nativePlayer.videoElement.src,
+              'https://example.com/video.mp4',
+            );
+          } finally {
+            if (savedShaka != null) {
+              globalContext.setProperty('shaka'.toJS, savedShaka);
+            }
+          }
+        },
+      );
+
+      test(
+        'setDataSource throws StateError when DRM is used without Shaka',
+        () async {
+          final savedShaka = globalContext['shaka'];
+          globalContext.delete('shaka'.toJS);
+          try {
+            final nativePlayer = BetterPlayerWebPlayer(
+              viewId: 'test_native_view_drm',
+              onLog: ({required message, levelIndex = 0}) {},
+            );
+            await nativePlayer.initialize();
+
+            expect(
+              () => nativePlayer.setDataSource(
+                DataSource(
+                  sourceType: DataSourceType.network,
+                  uri: 'https://example.com/video.mpd',
+                  drmConfiguration: const DrmConfiguration(
+                    drmType: DrmType.widevine,
+                    licenseUrl: 'https://example.com/license',
+                  ),
+                ),
+              ),
+              throwsA(isA<StateError>()),
+            );
+          } finally {
+            if (savedShaka != null) {
+              globalContext.setProperty('shaka'.toJS, savedShaka);
+            }
+          }
         },
       );
     });

@@ -1,3 +1,13 @@
+## 1.5.1
+- Updated: Bumped `better_player_platform_interface` constraint to `^1.8.0` for consistency across platform packages.
+
+## 1.5.0
+- Added: `getAudioTracks` implementation to query container and stream audio tracks from mpv `track-list`.
+- Updated: Increased playback speed ceiling from `4.0` to `10.0` in `setSpeed`.
+
+## 1.4.2
+- Updated: Modernized `analysis_options.yaml` to inherit root options and resolved static analysis lints.
+
 ## 1.4.1
 - Fixed: Restricted `MpvEventId.endFile` completion events to `MpvEndFileReason.eof`, restarted playback from `0.0` when `play()` is called after EOF, and preserved position on `time-pos` property query errors.
 - Fixed: Queried native video display dimensions (`dwidth`/`dheight`) in `CopyPixelBuffer` to avoid black frames prior to first decode and unnecessary CPU scaling.

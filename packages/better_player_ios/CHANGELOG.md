@@ -1,3 +1,33 @@
+## 1.16.0
+- Fixed: Dispatched `URLSession` delegate callbacks to `.main` in `CachingPlayerItem` to eliminate race conditions between `AVAssetResourceLoader` and background download delegates.
+- Fixed: Cleaned up stuck `AVPlayerLayer` on Picture in Picture start failure, and added audio session interruption and route change observers to pause playback on disconnect or incoming calls.
+- Fixed: Safely handled content-info-only probe requests in `CachingPlayerItem` to prevent nil force-unwrap crashes, rejected non-2xx HTTP responses from disk cache, bounded `CacheManager` memory cache, and forwarded HTTP headers in `preCache`.
+- Fixed: Prevented stall recovery and `seekTo` completion from resuming paused or disposed players.
+- Fixed: Bypassed `CacheManager` for FairPlay DRM streams when `useCache` is enabled and forwarded custom HTTP headers to FairPlay certificate and license requests.
+- Fixed: Prevented Release dead-code stripping of `BetterPlayerLogCallback`, corrected Swift Package Manager target dependency direction between `better_player_ios` and `better_player_ios_objc`, and declared `hyperoslo/Cache` required-reason APIs in `PrivacyInfo.xcprivacy`.
+- Fixed: Added `translatesAutoresizingMaskIntoConstraints = false` and iOS 17+ sublayer lookup for screen capture protection.
+
+## 1.15.0
+- Fixed: Restored iOS media playback notifications and Lock Screen and Control Center controls via `MPNowPlayingInfoCenter` and `MPRemoteCommandCenter` (#1660).
+- Fixed: Audio muted on iPhone when hardware Silent switch is active by configuring `AVAudioSession` category to `.playback` and activating the audio session on playback (#1663).
+- Fixed: Uncached sources now honor `videoExtension` through the public `AVURLAssetOverrideMIMETypeKey` on iOS 17+, so files without an extension can play. The MIME type comes from the existing `CacheManager` lookup (by @Henry-Hiles).
+
+## 1.14.0
+- Fixed: Video stutters when it resumes from Picture in Picture, and a video paused from the PiP controls can resume on its own. The stall check and `updatePlayingState` no longer force `playImmediately(atRate:)` while AVKit plays or buffers in PiP, and `isPlaying` now follows the PiP play and pause controls (by @Marionetista).
+- Added: `FlutterFramework` dependency to `Package.swift` for Swift Package Manager support (by @hellohuanlin).
+- Updated: Bumped `better_player_platform_interface` constraint to `^1.8.0` to resolve constructor compatibility during dependency lower-bound analysis.
+
+## 1.13.0
+- Added: `getAudioTracks` implementation to query audible options on AVPlayer's current media asset.
+- Updated: Increased playback speed ceiling from `4.0` to `10.0` in `setSpeed`.
+
+## 1.12.0
+- [BREAKING_CHANGE] Fixed: Resolved FairPlay key loading thread deadlocks by removing blocking `DispatchSemaphore`, made `assetId` strictly local per request to prevent race conditions, added thread-safe certificate caching with in-flight request deduplication, and scoped EZDRM URL path rewriting to EZDRM domains only. Non-EZDRM license servers now receive standard direct POST requests.
+- Fixed: CacheManager shared state race condition during concurrent pre-caching and dynamic maxCacheSize updates.
+
+## 1.11.1
+- Updated: Modernized `analysis_options.yaml` to inherit root options and resolved static analysis lints.
+
 ## 1.11.0
 - Added: Native AirPlay route picker (`AVRoutePickerView`) and `externalPlaybackActive` KVO state stream.
 - Updated: Bumped `better_player_platform_interface` dependency to `^1.7.0`.
@@ -75,6 +105,7 @@
 ## 1.0.0
 * Updated: Extracted iOS native code from the core package into a standalone federated plugin package (`better_player_ios`).
 * Fixed: Restored remote notification (lock screen) controls by correctly storing data source information.
+
 
 
 

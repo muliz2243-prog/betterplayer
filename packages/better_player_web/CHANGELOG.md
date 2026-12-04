@@ -1,3 +1,24 @@
+## 1.7.0
+- Fixed: Wrapped video element in a persistent container so exiting fullscreen restores the element without leaving a black screen.
+- Fixed: Added native `<video>` fallback when Shaka Player is not loaded in DOM, and throw an explicit StateError if DRM playback is requested without Shaka.
+- Fixed: Attached DRM license headers via Shaka `NetworkingEngine` request filter for Widevine, ClearKey, and Token DRM, and reset DRM configuration between data sources.
+- Fixed: Replaced dynamic track property access with Dart JS interop in `addtrack` listener for Dart2Wasm compatibility.
+- Fixed: Guarded Picture-in-Picture checks against undefined `document.pictureInPictureEnabled` on Firefox Wasm.
+- Fixed: Synchronized `videoElement.muted` when setting volume to 0 for muted autoplay compatibility.
+- Fixed: Guarded stream event emissions against disposal and closed stream controllers.
+
+## 1.6.1
+- Updated: Bumped `better_player_platform_interface` constraint to `^1.8.0` for consistency across platform packages.
+
+## 1.6.0
+- Added: `getAudioTracks` implementation to query audio tracks from Shaka Player variant tracks and audio languages.
+
+## 1.5.0
+- Added: ClearKey DRM support on Web via Shaka Player `clearKeys` (supporting both standard and Base64Url JWKs and hex keys) and `servers['org.w3.clearkey']` (for license servers).
+
+## 1.4.1
+- Updated: Modernized `analysis_options.yaml` to inherit root options and resolved static analysis lints.
+
 ## 1.4.0
 - Added: W3C Remote Playback API and WebKit AirPlay picker support (`showExternalPlaybackPicker`) and connection state stream.
 - Updated: Bumped `better_player_platform_interface` dependency to `^1.7.0`.
@@ -27,7 +48,7 @@
 - Updated: `better_player_platform_interface` version bump.
 
 ## 1.1.2
-- Updated: etter_player_platform_interface version bump.
+- Updated: `better_player_platform_interface` version bump.
 
 ## 1.1.1
 - Updated: package metadata
@@ -42,6 +63,7 @@
 ## 1.0.0
 
 * Initial release of better_player_web package.
+
 
 
 

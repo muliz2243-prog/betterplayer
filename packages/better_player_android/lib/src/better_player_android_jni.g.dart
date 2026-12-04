@@ -3054,6 +3054,37 @@ extension BetterPlayer$$Methods on BetterPlayer {
     ).check();
   }
 
+  static final _id_get$audioTracksJson = BetterPlayer._class.instanceMethodId(
+    r'getAudioTracksJson',
+    r'()Ljava/lang/String;',
+  );
+
+  static final _get$audioTracksJson =
+      jni$_.ProtectedJniExtensions.lookup<
+            jni$_.NativeFunction<
+              jni$_.JniResult Function(
+                jni$_.Pointer<jni$_.Void>,
+                jni$_.JMethodIDPtr,
+              )
+            >
+          >('globalEnv_CallObjectMethod')
+          .asFunction<
+            jni$_.JniResult Function(
+              jni$_.Pointer<jni$_.Void>,
+              jni$_.JMethodIDPtr,
+            )
+          >();
+
+  /// from: `public fun getAudioTracksJson(): kotlin.String`
+  /// The returned object must be released after use, by calling the [release] method.
+  jni$_.JString get audioTracksJson {
+    final _$$selfRef = reference;
+    return _get$audioTracksJson(
+      _$$selfRef.pointer,
+      _id_get$audioTracksJson.pointer,
+    ).object<jni$_.JString>();
+  }
+
   static final _id_setAudioTrack = BetterPlayer._class.instanceMethodId(
     r'setAudioTrack',
     r'(Ljava/lang/String;I)V',

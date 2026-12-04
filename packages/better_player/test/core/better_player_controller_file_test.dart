@@ -21,11 +21,11 @@ void main() {
     registerFallbackValue(DataSource(sourceType: DataSourceType.network));
 
     // Mock path_provider
-    const MethodChannel(
-      'plugins.flutter.io/path_provider',
-    ).setMockMethodCallHandler((methodCall) async {
-      return '.'; // Return current directory as temp dir for tests
-    });
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('plugins.flutter.io/path_provider'),
+          (methodCall) async => '.',
+        );
   });
 
   setUp(() {
@@ -107,6 +107,34 @@ void main() {
       ).called(1);
     });
 
+    test('setupDataSource with file source forwards videoExtension', () async {
+      final controller = BetterPlayerMockController(
+        const PlayerConfiguration(),
+      );
+
+      const filePath = '/path/to/video';
+      final dataSource = PlayerDataSource.file(
+        filePath,
+        videoExtension: 'mp4',
+      );
+
+      await controller.setupDataSource(dataSource);
+
+      verify(
+        () => mockPlatform.setDataSource(
+          any(),
+          any(
+            that: predicate<DataSource>(
+              (ds) =>
+                  ds.uri == 'file://$filePath' &&
+                  ds.sourceType == DataSourceType.file &&
+                  ds.videoExtension == 'mp4',
+            ),
+          ),
+        ),
+      ).called(1);
+    });
+
     test(
       'setupDataSource with memory source creates temp file and uses file:// URI',
       () async {
@@ -128,6 +156,8 @@ void main() {
                 (ds) =>
                     ds.uri!.startsWith('file://') &&
                     ds.uri!.contains('better_player_') &&
+                    ds.uri!.endsWith('.temp') &&
+                    !ds.uri!.endsWith('.null') &&
                     ds.sourceType == DataSourceType.file,
               ),
             ),

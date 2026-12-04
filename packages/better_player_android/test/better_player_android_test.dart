@@ -1,4 +1,5 @@
 import 'dart:async';
+
 import 'package:better_player_android/better_player_android.dart';
 import 'package:better_player_android/src/better_player_android_jni.g.dart';
 import 'package:better_player_platform_interface/better_player_platform_interface.dart';
@@ -11,8 +12,8 @@ import 'package:mocktail/mocktail.dart';
 class MockJObject extends Mock implements JObject {}
 
 class MockBetterPlayer extends Mock implements BetterPlayerWrapper {
-  final int textureId;
   MockBetterPlayer(this.textureId);
+  final int textureId;
 }
 
 class TestBetterPlayerAndroid extends BetterPlayerAndroid {
@@ -47,6 +48,18 @@ class TestBetterPlayerAndroid extends BetterPlayerAndroid {
     return (player as MockBetterPlayer).textureId;
   }
 
+  final List<
+    ({
+      String dataSource,
+      int preCacheSize,
+      int maxCacheSize,
+      int maxCacheFileSize,
+      Map<String, String?>? headers,
+      String? cacheKey,
+    })
+  >
+  preCacheCalls = [];
+
   @override
   void ensurePreCacheCallbackConfigured() {}
 
@@ -58,7 +71,16 @@ class TestBetterPlayerAndroid extends BetterPlayerAndroid {
     int maxCacheFileSize,
     Map<String, String?>? headers,
     String? cacheKey,
-  ) {}
+  ) {
+    preCacheCalls.add((
+      dataSource: dataSource,
+      preCacheSize: preCacheSize,
+      maxCacheSize: maxCacheSize,
+      maxCacheFileSize: maxCacheFileSize,
+      headers: headers,
+      cacheKey: cacheKey,
+    ));
+  }
 
   @override
   void jniStopPreCache(String url) {}
@@ -123,15 +145,21 @@ void main() {
         await androidPlayer.setLooping(1, true);
         verify(() => androidPlayer.mockPlayer.looping = true).called(1);
 
+        when(
+          () => androidPlayer.mockPlayer.getAudioTracksJson(),
+        ).thenReturn('[{"index":0,"label":"English","language":"eng"}]');
+        final tracks = await androidPlayer.getAudioTracks(1);
+        expect(tracks, hasLength(1));
+        expect(tracks.first['label'], 'English');
+        verify(() => androidPlayer.mockPlayer.getAudioTracksJson()).called(1);
+
         await androidPlayer.setAudioTrack(1, 'eng', 1);
         verify(
           () => androidPlayer.mockPlayer.setAudioTrack(any(), 1),
         ).called(1);
 
         await androidPlayer.setTextTrack(1, 'eng', 1);
-        verify(
-          () => androidPlayer.mockPlayer.setTextTrack(any(), 1),
-        ).called(1);
+        verify(() => androidPlayer.mockPlayer.setTextTrack(any(), 1)).called(1);
 
         await androidPlayer.setMixWithOthers(1, true);
         verify(() => androidPlayer.mockPlayer.mixWithOthers = true).called(1);
@@ -297,7 +325,7 @@ void main() {
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
             .setMockMethodCallHandler(
               const MethodChannel('better_player_android'),
-              (MethodCall call) async {
+              (call) async {
                 methodCalls.add(call);
                 return null;
               },
@@ -332,12 +360,8 @@ void main() {
       final sub1 = stream1.listen(events1.add);
       final sub2 = stream2.listen(events2.add);
 
-      // Extract the captured JNI callbacks
-      final callback2 =
-          androidPlayer.capturedCallbacks[1] as $BetterPlayerCallback;
-
       // Fire an event on player 2's callback
-      callback2.onPlay();
+      (androidPlayer.capturedCallbacks[1] as $BetterPlayerCallback).onPlay();
 
       // Wait a tick for streams to propagate
       await Future<void>.delayed(Duration.zero);
@@ -372,6 +396,85 @@ void main() {
       expect(events.first.captions, ['Caption 1', 'Caption 2']);
 
       await sub.cancel();
+    });
+
+    test(
+      'preCache applies safe defaults when cache sizes are omitted or <= 0',
+      () async {
+        final withoutCacheConfig = DataSource(
+          sourceType: DataSourceType.network,
+          uri: 'https://example.com/video1.mp4',
+        );
+        final withZeroSizes = DataSource(
+          sourceType: DataSourceType.network,
+          uri: 'https://example.com/video2.mp4',
+          cacheConfiguration: const CacheConfiguration(
+            useCache: true,
+            maxCacheSize: 0,
+            maxCacheFileSize: -1,
+          ),
+        );
+        final withPositiveSizes = DataSource(
+          sourceType: DataSourceType.network,
+          uri: 'https://example.com/video3.mp4',
+          cacheConfiguration: const CacheConfiguration(
+            useCache: true,
+            maxCacheSize: 50 * 1024 * 1024,
+            maxCacheFileSize: 5 * 1024 * 1024,
+          ),
+        );
+
+        await androidPlayer.preCache(withoutCacheConfig, 1024);
+        await androidPlayer.preCache(withZeroSizes, 2048);
+        await androidPlayer.preCache(withPositiveSizes, 4096);
+
+        expect(androidPlayer.preCacheCalls, hasLength(3));
+        expect(androidPlayer.preCacheCalls[0].maxCacheSize, 100 * 1024 * 1024);
+        expect(
+          androidPlayer.preCacheCalls[0].maxCacheFileSize,
+          10 * 1024 * 1024,
+        );
+        expect(androidPlayer.preCacheCalls[1].maxCacheSize, 100 * 1024 * 1024);
+        expect(
+          androidPlayer.preCacheCalls[1].maxCacheFileSize,
+          10 * 1024 * 1024,
+        );
+        expect(androidPlayer.preCacheCalls[2].maxCacheSize, 50 * 1024 * 1024);
+        expect(
+          androidPlayer.preCacheCalls[2].maxCacheFileSize,
+          5 * 1024 * 1024,
+        );
+      },
+    );
+
+    test('async JNI callbacks after dispose do not throw StateError', () async {
+      androidPlayer.jStringConverter = (str) => '["Caption 1"]';
+      final textureId = await androidPlayer.create();
+      final callback =
+          androidPlayer.capturedCallbacks.first as $BetterPlayerCallback;
+      final dummyJString = (MockJObject() as dynamic) as JString;
+
+      await androidPlayer.dispose(textureId);
+
+      expect(
+        () => callback.onInitialized(1000, 1920, 1080, null),
+        returnsNormally,
+      );
+      expect(() => callback.onCompleted(null), returnsNormally);
+      expect(callback.onPlay, returnsNormally);
+      expect(callback.onPause, returnsNormally);
+      expect(() => callback.onSeek(500), returnsNormally);
+      expect(callback.onBufferingStart, returnsNormally);
+      expect(callback.onBufferingEnd, returnsNormally);
+      expect(() => callback.onBufferingUpdate(2000), returnsNormally);
+      expect(callback.onPipStart, returnsNormally);
+      expect(callback.onPipStop, returnsNormally);
+      expect(() => callback.onChangedSize(1280, 720, null), returnsNormally);
+      expect(() => callback.onCuesJson(dummyJString), returnsNormally);
+      expect(
+        () => callback.onError(dummyJString, dummyJString, dummyJString),
+        returnsNormally,
+      );
     });
   });
 }

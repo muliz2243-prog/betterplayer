@@ -19,11 +19,7 @@ class BetterPlayerIOS extends BetterPlayerPlatform {
 
   @override
   Future<void> setupLogCallback(
-    void Function({
-      required int levelIndex,
-      required String message,
-    })?
-    callback,
+    void Function({required int levelIndex, required String message})? callback,
   ) async {
     if (callback == null) {
       _logCallback = null;
@@ -31,11 +27,8 @@ class BetterPlayerIOS extends BetterPlayerPlatform {
       return;
     }
     _logCallback = BetterPlayerLogCallback$Builder.implementAsListener(
-      onLog_message_: (int level, objc.NSString message) {
-        callback(
-          levelIndex: level,
-          message: message.toDartString(),
-        );
+      onLog_message_: (level, message) {
+        callback(levelIndex: level, message: message.toDartString());
       },
     );
     BetterPlayerApi.setLogCallback(_logCallback);
@@ -96,7 +89,9 @@ class BetterPlayerIOS extends BetterPlayerPlatform {
         final player = getPlayer(id);
         player?.dispose();
       }
-    } catch (_) {}
+    } on Object {
+      // Ignored.
+    }
   }
 
   final Map<int, StreamController<VideoEvent>> _eventControllers = {};
@@ -151,21 +146,21 @@ class BetterPlayerIOS extends BetterPlayerPlatform {
   Future<void> dispose(int? textureId) async {
     if (textureId == null) return;
     _lastInitializedKeys.remove(textureId);
-    getPlayer(textureId)?.dispose();
+    final player = getPlayer(textureId);
+    player?.disposeRemoteNotifications();
+    player?.dispose();
     _callbacks.remove(textureId);
-    _eventControllers[textureId]?.close();
+    unawaited(_eventControllers[textureId]?.close());
     _eventControllers.remove(textureId);
   }
 
   @override
-  Future<int?> create({
-    BufferingConfiguration? bufferingConfiguration,
-  }) async {
+  Future<int?> create({BufferingConfiguration? bufferingConfiguration}) async {
     int? currentTextureId;
 
     final callback = BetterPlayerCallback$Builder.implementAsListener(
       onInitializedWithDurationMs_width_height_key_:
-          (int durationMs, double width, double height, objc.NSString? key) {
+          (durationMs, width, height, key) {
             if (currentTextureId == null) return;
             handleInitialized(
               textureId: currentTextureId,
@@ -175,7 +170,7 @@ class BetterPlayerIOS extends BetterPlayerPlatform {
               key: key?.toDartString(),
             );
           },
-      onCompletedWithKey_: (objc.NSString? key) {
+      onCompletedWithKey_: (key) {
         if (currentTextureId == null) return;
         _eventControllers[currentTextureId]?.add(
           VideoEvent(
@@ -184,19 +179,19 @@ class BetterPlayerIOS extends BetterPlayerPlatform {
           ),
         );
       },
-      onPlayWithKey_: (objc.NSString? key) {
+      onPlayWithKey_: (key) {
         if (currentTextureId == null) return;
         _eventControllers[currentTextureId]?.add(
           VideoEvent(eventType: VideoEventType.play, key: key?.toDartString()),
         );
       },
-      onPauseWithKey_: (objc.NSString? key) {
+      onPauseWithKey_: (key) {
         if (currentTextureId == null) return;
         _eventControllers[currentTextureId]?.add(
           VideoEvent(eventType: VideoEventType.pause, key: key?.toDartString()),
         );
       },
-      onSeekWithPositionMs_key_: (int positionMs, objc.NSString? key) {
+      onSeekWithPositionMs_key_: (positionMs, key) {
         if (currentTextureId == null) return;
         _eventControllers[currentTextureId]?.add(
           VideoEvent(
@@ -206,7 +201,7 @@ class BetterPlayerIOS extends BetterPlayerPlatform {
           ),
         );
       },
-      onBufferingStartWithKey_: (objc.NSString? key) {
+      onBufferingStartWithKey_: (key) {
         if (currentTextureId == null) return;
         _eventControllers[currentTextureId]?.add(
           VideoEvent(
@@ -215,7 +210,7 @@ class BetterPlayerIOS extends BetterPlayerPlatform {
           ),
         );
       },
-      onBufferingEndWithKey_: (objc.NSString? key) {
+      onBufferingEndWithKey_: (key) {
         if (currentTextureId == null) return;
         _eventControllers[currentTextureId]?.add(
           VideoEvent(
@@ -224,26 +219,24 @@ class BetterPlayerIOS extends BetterPlayerPlatform {
           ),
         );
       },
-      onBufferingUpdateWithJsonRanges_key_:
-          (objc.NSString jsonRanges, objc.NSString? key) {
-            if (currentTextureId == null) return;
-            final decoded =
-                jsonDecode(jsonRanges.toDartString()) as List<dynamic>;
-            final buffered = decoded.map<DurationRange>((dynamic value) {
-              final range = value as List<dynamic>;
-              return DurationRange(
-                Duration(milliseconds: (range[0] as num).toInt()),
-                Duration(milliseconds: (range[1] as num).toInt()),
-              );
-            }).toList();
-            _eventControllers[currentTextureId]?.add(
-              VideoEvent(
-                eventType: VideoEventType.bufferingUpdate,
-                key: key?.toDartString(),
-                buffered: buffered,
-              ),
-            );
-          },
+      onBufferingUpdateWithJsonRanges_key_: (jsonRanges, key) {
+        if (currentTextureId == null) return;
+        final decoded = jsonDecode(jsonRanges.toDartString()) as List<dynamic>;
+        final buffered = decoded.map<DurationRange>((dynamic value) {
+          final range = value as List<dynamic>;
+          return DurationRange(
+            Duration(milliseconds: (range[0] as num).toInt()),
+            Duration(milliseconds: (range[1] as num).toInt()),
+          );
+        }).toList();
+        _eventControllers[currentTextureId]?.add(
+          VideoEvent(
+            eventType: VideoEventType.bufferingUpdate,
+            key: key?.toDartString(),
+            buffered: buffered,
+          ),
+        );
+      },
       onPipStart: () {
         if (currentTextureId == null) return;
         _eventControllers[currentTextureId]?.add(
@@ -256,7 +249,7 @@ class BetterPlayerIOS extends BetterPlayerPlatform {
           const VideoEvent(eventType: VideoEventType.pipStop, key: null),
         );
       },
-      onCuesWithJsonCues_: (objc.NSString jsonCues) {
+      onCuesWithJsonCues_: (jsonCues) {
         if (currentTextureId == null) return;
         try {
           final dynamic decoded = jsonDecode(jsonCues.toDartString());
@@ -270,14 +263,12 @@ class BetterPlayerIOS extends BetterPlayerPlatform {
               ),
             );
           }
-        } catch (_) {}
+        } on Object {
+          // Ignored malformed cue payload.
+        }
       },
       onError_errorMessage_errorDetails_:
-          (
-            objc.NSString errorCode,
-            objc.NSString errorMessage,
-            objc.NSString errorDetails,
-          ) {
+          (errorCode, errorMessage, errorDetails) {
             if (currentTextureId == null) return;
             _eventControllers[currentTextureId]?.addError(
               PlatformException(
@@ -340,9 +331,7 @@ class BetterPlayerIOS extends BetterPlayerPlatform {
     } else {
       // Match Android by converting null header values to empty strings.
       final headers =
-          dataSource.headers?.map(
-            (key, value) => MapEntry(key, value ?? ''),
-          ) ??
+          dataSource.headers?.map((key, value) => MapEntry(key, value ?? '')) ??
           const <String, String>{};
 
       player.setDataSourceURLString(
@@ -357,6 +346,17 @@ class BetterPlayerIOS extends BetterPlayerPlatform {
         overriddenDuration: overriddenDuration,
         videoExtension: dataSource.videoExtension,
       );
+    }
+
+    final notificationConfig = dataSource.notificationConfiguration;
+    if (notificationConfig?.showNotification == true) {
+      player.setupPlayerNotification(
+        notificationConfig?.title ?? '',
+        author: notificationConfig?.author,
+        imageUrl: notificationConfig?.imageUrl,
+      );
+    } else {
+      player.disposeRemoteNotifications();
     }
   }
 
@@ -414,13 +414,7 @@ class BetterPlayerIOS extends BetterPlayerPlatform {
     _preCacheCallback =
         BetterPlayerPreCacheCallback$Builder.implementAsListener(
           onProgressWithUrl_cacheKey_progress_bytesDownloaded_totalBytes_:
-              (
-                url,
-                cacheKey,
-                progress,
-                bytesDownloaded,
-                totalBytes,
-              ) {
+              (url, cacheKey, progress, bytesDownloaded, totalBytes) {
                 emitPreCacheProgress(
                   PreCacheProgress(
                     url: url.toDartString(),
@@ -435,20 +429,39 @@ class BetterPlayerIOS extends BetterPlayerPlatform {
     BetterPlayerApi.setPreCacheCallback(_preCacheCallback);
   }
 
+  @visibleForTesting
+  void preCacheNative({
+    required String url,
+    required String? cacheKey,
+    required String? videoExtension,
+    required Map<String, String> headers,
+  }) {
+    _ensurePreCacheCallbackConfigured();
+    BetterPlayerApi.preCacheWithUrl(
+      url.toNSString(),
+      cacheKey: cacheKey?.toNSString(),
+      videoExtension: videoExtension?.toNSString(),
+      headers: headers.isEmpty ? null : headers.toNSDictionary(),
+    );
+  }
+
   @override
   Future<void> preCache(
     DataSource dataSource,
     int preCacheSize, {
     void Function(PreCacheProgress progress)? onProgress,
   }) async {
-    _ensurePreCacheCallbackConfigured();
     final url = dataSource.uri ?? dataSource.asset ?? '';
     final cacheKey = dataSource.cacheConfiguration?.key;
+    final headers =
+        dataSource.headers?.map((key, value) => MapEntry(key, value ?? '')) ??
+        const <String, String>{};
 
-    BetterPlayerApi.preCacheWithUrl(
-      url.toNSString(),
-      cacheKey: cacheKey?.toNSString(),
-      videoExtension: dataSource.videoExtension?.toNSString(),
+    preCacheNative(
+      url: url,
+      cacheKey: cacheKey,
+      videoExtension: dataSource.videoExtension,
+      headers: headers,
     );
   }
 
@@ -483,10 +496,9 @@ class BetterPlayerIOS extends BetterPlayerPlatform {
   @override
   Future<void> showExternalPlaybackPicker({required int? textureId}) async {
     try {
-      await _channel.invokeMethod<void>(
-        'showExternalPlaybackPicker',
-        {'textureId': textureId},
-      );
+      await _channel.invokeMethod<void>('showExternalPlaybackPicker', {
+        'textureId': textureId,
+      });
     } on PlatformException catch (_) {}
   }
 
@@ -507,10 +519,9 @@ class BetterPlayerIOS extends BetterPlayerPlatform {
   @override
   Future<void> setScreenCaptureProtection({required bool enabled}) async {
     try {
-      await _channel.invokeMethod<void>(
-        'setScreenCaptureProtection',
-        {'enabled': enabled},
-      );
+      await _channel.invokeMethod<void>('setScreenCaptureProtection', {
+        'enabled': enabled,
+      });
     } on PlatformException catch (_) {}
   }
 
@@ -527,6 +538,20 @@ class BetterPlayerIOS extends BetterPlayerPlatform {
       height: height ?? 0,
       bitrate: bitrate ?? 0,
     );
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> getAudioTracks(int? textureId) async {
+    if (textureId == null) return const <Map<String, dynamic>>[];
+    final player = getPlayer(textureId);
+    if (player == null) return const <Map<String, dynamic>>[];
+    final jsonStr = player.getAudioTracksJson();
+    try {
+      final decoded = jsonDecode(jsonStr) as List<dynamic>;
+      return decoded.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+    } on Object catch (_) {
+      return const <Map<String, dynamic>>[];
+    }
   }
 
   @override
@@ -622,6 +647,7 @@ abstract class BetterPlayerWrapper {
     required int bitrate,
   });
   void setAudioTrack(String name, {required int index});
+  String getAudioTracksJson();
   void setTextTrack(String name, {required int index});
   void enablePictureInPicture(objc.CGRect frame);
   void disablePictureInPicture();
@@ -632,12 +658,18 @@ abstract class BetterPlayerWrapper {
   void setSpeed(double speed);
   void seekTo(int positionMs);
   int? position();
+  void setupPlayerNotification(
+    String title, {
+    String? author,
+    String? imageUrl,
+  });
+  void disposeRemoteNotifications();
 }
 
 class NativeBetterPlayerWrapper implements BetterPlayerWrapper {
-  final BetterPlayer _player;
-
   NativeBetterPlayerWrapper(this._player);
+
+  final BetterPlayer _player;
 
   @override
   void dispose() => _player.dispose();
@@ -656,9 +688,10 @@ class NativeBetterPlayerWrapper implements BetterPlayerWrapper {
     Map<String, String> headers = const {},
   }) {
     // The native string overload discards headers. Use the URL overload.
+    final resolvedUrl = url.startsWith('/') ? 'file://$url' : url;
     final nativeUrl =
-        objc.NSURL.URLWithString(url.toNSString()) ??
-        objc.NSURL.URLWithString(Uri.encodeFull(url).toNSString());
+        objc.NSURL.URLWithString(resolvedUrl.toNSString()) ??
+        objc.NSURL.URLWithString(Uri.encodeFull(resolvedUrl).toNSString());
     if (nativeUrl == null) return;
 
     _player.setDataSourceURL(
@@ -713,6 +746,9 @@ class NativeBetterPlayerWrapper implements BetterPlayerWrapper {
       _player.setAudioTrackWithName(name.toNSString(), index: index);
 
   @override
+  String getAudioTracksJson() => _player.getAudioTracksJson().toDartString();
+
+  @override
   void setTextTrack(String name, {required int index}) =>
       _player.setTextTrackWithName(name.toNSString(), index: index);
 
@@ -743,4 +779,20 @@ class NativeBetterPlayerWrapper implements BetterPlayerWrapper {
 
   @override
   int? position() => _player.position();
+
+  @override
+  void setupPlayerNotification(
+    String title, {
+    String? author,
+    String? imageUrl,
+  }) {
+    _player.setupPlayerNotificationWithTitle(
+      title.toNSString(),
+      author: author?.toNSString(),
+      imageUrl: imageUrl?.toNSString(),
+    );
+  }
+
+  @override
+  void disposeRemoteNotifications() => _player.disposeRemoteNotifications();
 }

@@ -1,5 +1,8 @@
 import Foundation
 import AVKit
+#if canImport(MediaPlayer)
+import MediaPlayer
+#endif
 
 @objc(BetterPlayerCallback) public protocol BetterPlayerCallback {
     @objc(onInitializedWithDurationMs:width:height:key:)
@@ -41,6 +44,7 @@ import AVKit
 @objc public class BetterPlayerApi: NSObject {
     @objc public static var players: [Int64: BetterPlayer] = [:]
     @objc public static var nextId: Int64 = 0
+    @objc public static weak var activeNotificationPlayer: BetterPlayer? = nil
 
     private static var _logCallback: BetterPlayerLogCallback? = nil
     private static var _preCacheCallback: BetterPlayerPreCacheCallback? = nil
@@ -60,6 +64,7 @@ import AVKit
     }
 
     @objc public static func setLogCallback(_ callback: BetterPlayerLogCallback?) {
+        _ = _dummyLogCallback as BetterPlayerLogCallback
         _logCallback = callback
     }
 
@@ -123,19 +128,28 @@ import AVKit
     }
 
     @objc public static func cleanUp() {
+        _ = _dummyCallback
+        _ = _dummyPreCacheCallback
+        _ = _dummyLogCallback
         _logCallback = nil
         _preCacheCallback = nil
+        activeNotificationPlayer = nil
+        #if canImport(MediaPlayer)
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+        #endif
         let activePlayers = Array(players.values)
         players.removeAll()
         for player in activePlayers {
             player.dispose()
         }
         notifyExternalPlaybackChanged()
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 
     // Reference the dummy classes to prevent the linker from stripping them out
     @objc public static let _dummyCallback: BetterPlayerCallback = _DummyBetterPlayerCallbackImpl()
     @objc public static let _dummyPreCacheCallback: BetterPlayerPreCacheCallback = _DummyPreCacheCallbackImpl()
+    private static let _dummyLogCallback: BetterPlayerLogCallback = _DummyLogCallbackImpl()
 }
 
 // Dummy class to force the Swift compiler to emit the full Objective-C protocol metadata

@@ -1,12 +1,12 @@
 import 'package:better_player/better_player.dart';
-import 'package:better_player_example/constants.dart';
+import 'package:better_player_example/utils/e2e_local_media_server.dart';
 import 'package:material_ui/material_ui.dart';
 
 class FFITestPage extends StatefulWidget {
   const FFITestPage({super.key});
 
   @override
-  _FFITestPageState createState() => _FFITestPageState();
+  State<FFITestPage> createState() => _FFITestPageState();
 }
 
 class _FFITestPageState extends State<FFITestPage> {
@@ -19,7 +19,7 @@ class _FFITestPageState extends State<FFITestPage> {
   void _setupDataSource() {
     final betterPlayerDataSource = PlayerDataSource(
       DataSourceType.network,
-      Constants.bugBuckBunnyVideoUrl,
+      E2ELocalMediaServer.mp4Url,
     );
     debugPrint(
       'FFI TEST PAGE: Setting up data source: ${betterPlayerDataSource.url} (attempt ${_retryCount + 1})',
@@ -65,8 +65,12 @@ class _FFITestPageState extends State<FFITestPage> {
       }
     });
 
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
       debugPrint('FFI TEST PAGE: addPostFrameCallback');
+      await E2ELocalMediaServer.ensureStarted();
+      if (!mounted) {
+        return;
+      }
       // Check if already initialized (e.g. if events were missed)
       if (_betterPlayerController.videoPlayerValue?.initialized ?? false) {
         debugPrint('FFI TEST PAGE: Already initialized');
@@ -94,7 +98,7 @@ class _FFITestPageState extends State<FFITestPage> {
       setState(() {
         _results[name] = true;
       });
-    } catch (e) {
+    } on Object catch (e) {
       debugPrint('FFI Test Error ($name): $e');
       setState(() {
         _results[name] = false;
@@ -295,7 +299,7 @@ class _FFITestPageState extends State<FFITestPage> {
                   action: () async => _betterPlayerController.preCache(
                     PlayerDataSource(
                       DataSourceType.network,
-                      Constants.bugBuckBunnyVideoUrl,
+                      E2ELocalMediaServer.mp4Url,
                     ),
                   ),
                 ),
@@ -304,13 +308,39 @@ class _FFITestPageState extends State<FFITestPage> {
                   action: () async => _betterPlayerController.stopPreCache(
                     PlayerDataSource(
                       DataSourceType.network,
-                      Constants.bugBuckBunnyVideoUrl,
+                      E2ELocalMediaServer.mp4Url,
                     ),
                   ),
                 ),
                 _buildTestButton(
                   name: 'clearCache',
                   action: () async => _betterPlayerController.clearCache(),
+                ),
+                _buildTestButton(
+                  name: 'setupNotification',
+                  action: () async => _betterPlayerController.setupDataSource(
+                    PlayerDataSource(
+                      DataSourceType.network,
+                      E2ELocalMediaServer.mp4Url,
+                      notificationConfiguration:
+                          const NotificationConfiguration(
+                            showNotification: true,
+                            title: 'Elephant Dream Test',
+                            author: 'Blender Foundation',
+                          ),
+                    ),
+                  ),
+                ),
+                _buildTestButton(
+                  name: 'clearNotification',
+                  action: () async => _betterPlayerController.setupDataSource(
+                    PlayerDataSource(
+                      DataSourceType.network,
+                      E2ELocalMediaServer.mp4Url,
+                      notificationConfiguration:
+                          const NotificationConfiguration(),
+                    ),
+                  ),
                 ),
               ],
             ),

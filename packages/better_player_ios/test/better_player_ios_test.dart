@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:ffi' as ffi;
+
 import 'package:better_player_ios/better_player_ios.dart';
-import 'package:better_player_ios/src/better_player_ios_ffi.g.dart';
 import 'package:better_player_platform_interface/better_player_platform_interface.dart';
 import 'package:ffi/ffi.dart' as pkg_ffi;
 import 'package:flutter/services.dart';
@@ -16,11 +16,20 @@ class MockBetterPlayer extends Mock implements BetterPlayerWrapper {}
 class MockCacheManager extends Mock {}
 
 class TestBetterPlayerIOS extends BetterPlayerIOS {
+  TestBetterPlayerIOS(this.mockPlayer, this.mockCacheManager);
+
   final MockBetterPlayer mockPlayer;
   final MockCacheManager mockCacheManager;
   dynamic capturedCallback;
-
-  TestBetterPlayerIOS(this.mockPlayer, this.mockCacheManager);
+  final List<
+    ({
+      String url,
+      String? cacheKey,
+      String? videoExtension,
+      Map<String, String> headers,
+    })
+  >
+  preCacheCalls = [];
 
   @override
   Future<int?> create({BufferingConfiguration? bufferingConfiguration}) async {
@@ -41,6 +50,21 @@ class TestBetterPlayerIOS extends BetterPlayerIOS {
   @override
   Object createCacheManager() {
     return mockCacheManager;
+  }
+
+  @override
+  void preCacheNative({
+    required String url,
+    required String? cacheKey,
+    required String? videoExtension,
+    required Map<String, String> headers,
+  }) {
+    preCacheCalls.add((
+      url: url,
+      cacheKey: cacheKey,
+      videoExtension: videoExtension,
+      headers: headers,
+    ));
   }
 }
 
@@ -114,6 +138,14 @@ void main() {
               mockPlayer.setTrackParameters(1920, height: 1080, bitrate: 5000),
         ).called(1);
 
+        when(
+          () => mockPlayer.getAudioTracksJson(),
+        ).thenReturn('[{"index":0,"label":"English","language":"eng"}]');
+        final tracks = await iosPlayer.getAudioTracks(1);
+        expect(tracks, hasLength(1));
+        expect(tracks.first['label'], 'English');
+        verify(() => mockPlayer.getAudioTracksJson()).called(1);
+
         await iosPlayer.setAudioTrack(1, 'eng', 1);
         verify(() => mockPlayer.setAudioTrack('eng', index: 1)).called(1);
 
@@ -136,17 +168,13 @@ void main() {
       final absPos = await iosPlayer.getAbsolutePosition(1);
       expect(absPos, DateTime.fromMillisecondsSinceEpoch(1600000000000));
 
-      when(
-        () => mockPlayer.absolutePosition(),
-      ).thenReturn(8640000000000000);
+      when(() => mockPlayer.absolutePosition()).thenReturn(8640000000000000);
       expect(
         await iosPlayer.getAbsolutePosition(1),
         DateTime.fromMillisecondsSinceEpoch(8640000000000000),
       );
 
-      when(
-        () => mockPlayer.absolutePosition(),
-      ).thenReturn(8640000000000001);
+      when(() => mockPlayer.absolutePosition()).thenReturn(8640000000000001);
       expect(await iosPlayer.getAbsolutePosition(1), isNull);
 
       when(() => mockPlayer.absolutePosition()).thenReturn(0);
@@ -302,6 +330,142 @@ void main() {
     });
 
     test(
+      'setDataSource forwards FairPlay DRM certificate and license URLs to wrapper',
+      () async {
+        await iosPlayer.create();
+        const certUrl = 'https://fps.ezdrm.com/demo/cert.der';
+        const licUrl = 'https://fps.ezdrm.com/api/licenses/';
+        await iosPlayer.setDataSource(
+          1,
+          DataSource(
+            sourceType: DataSourceType.network,
+            uri: 'https://example.com/fairplay.m3u8',
+            drmConfiguration: const DrmConfiguration(
+              drmType: DrmType.fairplay,
+              certificateUrl: certUrl,
+              licenseUrl: licUrl,
+            ),
+          ),
+        );
+
+        verify(
+          () => mockPlayer.setDataSourceURLString(
+            'https://example.com/fairplay.m3u8',
+            key: any(named: 'key'),
+            certificateUrl: certUrl,
+            licenseUrl: licUrl,
+            useCache: any(named: 'useCache'),
+            cacheKey: any(named: 'cacheKey'),
+            cacheManager: any(named: 'cacheManager'),
+            overriddenDuration: any(named: 'overriddenDuration'),
+            videoExtension: any(named: 'videoExtension'),
+          ),
+        ).called(1);
+      },
+    );
+
+    test(
+      'setDataSource with non-EZDRM custom FairPlay license URL forwards custom URL',
+      () async {
+        await iosPlayer.create();
+        const certUrl = 'https://license.custom-ksm.com/cert.der';
+        const licUrl = 'https://license.custom-ksm.com/fairplay/license';
+        await iosPlayer.setDataSource(
+          1,
+          DataSource(
+            sourceType: DataSourceType.network,
+            uri: 'https://example.com/fairplay.m3u8',
+            drmConfiguration: const DrmConfiguration(
+              drmType: DrmType.fairplay,
+              certificateUrl: certUrl,
+              licenseUrl: licUrl,
+            ),
+          ),
+        );
+
+        verify(
+          () => mockPlayer.setDataSourceURLString(
+            'https://example.com/fairplay.m3u8',
+            key: any(named: 'key'),
+            certificateUrl: certUrl,
+            licenseUrl: licUrl,
+            useCache: any(named: 'useCache'),
+            cacheKey: any(named: 'cacheKey'),
+            cacheManager: any(named: 'cacheManager'),
+            overriddenDuration: any(named: 'overriddenDuration'),
+            videoExtension: any(named: 'videoExtension'),
+          ),
+        ).called(1);
+      },
+    );
+
+    test(
+      'setDataSource with FairPlay DRM and custom HTTP headers forwards both',
+      () async {
+        await iosPlayer.create();
+        const certUrl = 'https://fps.ezdrm.com/demo.cer';
+        const licUrl = 'https://fps.ezdrm.com/api/licenses/';
+        const headers = {'X-Custom-Auth': 'secret-token'};
+        await iosPlayer.setDataSource(
+          1,
+          DataSource(
+            sourceType: DataSourceType.network,
+            uri: 'https://example.com/protected.m3u8',
+            headers: headers,
+            drmConfiguration: const DrmConfiguration(
+              drmType: DrmType.fairplay,
+              certificateUrl: certUrl,
+              licenseUrl: licUrl,
+            ),
+          ),
+        );
+
+        verify(
+          () => mockPlayer.setDataSourceURLString(
+            'https://example.com/protected.m3u8',
+            key: any(named: 'key'),
+            certificateUrl: certUrl,
+            licenseUrl: licUrl,
+            headers: headers,
+            useCache: any(named: 'useCache'),
+            cacheKey: any(named: 'cacheKey'),
+            cacheManager: any(named: 'cacheManager'),
+            overriddenDuration: any(named: 'overriddenDuration'),
+            videoExtension: any(named: 'videoExtension'),
+          ),
+        ).called(1);
+      },
+    );
+
+    test(
+      'setDataSource with null drmConfiguration passes null certificate and license URLs',
+      () async {
+        await iosPlayer.create();
+        await iosPlayer.setDataSource(
+          1,
+          DataSource(
+            sourceType: DataSourceType.network,
+            uri: 'https://example.com/clear.m3u8',
+          ),
+        );
+
+        verify(
+          () => mockPlayer.setDataSourceURLString(
+            'https://example.com/clear.m3u8',
+            key: any(named: 'key'),
+            certificateUrl: null,
+            licenseUrl: null,
+            useCache: any(named: 'useCache'),
+            cacheKey: any(named: 'cacheKey'),
+            cacheManager: any(named: 'cacheManager'),
+            overriddenDuration: any(named: 'overriddenDuration'),
+            videoExtension: any(named: 'videoExtension'),
+          ),
+        ).called(1);
+      },
+    );
+
+    test(
       'handleInitialized emits initialized first, changedSize on positive size updates, and ignores non-positive dimensions',
       () async {
         final controller = StreamController<VideoEvent>.broadcast();
@@ -365,87 +529,80 @@ void main() {
       },
     );
 
-    test(
-      'setDataSource and dispose reset initialization tracking',
-      () async {
-        final controller = StreamController<VideoEvent>.broadcast();
-        iosPlayer.setEventControllerForTesting(
-          textureId: 1,
-          controller: controller,
-        );
+    test('setDataSource and dispose reset initialization tracking', () async {
+      final controller = StreamController<VideoEvent>.broadcast();
+      iosPlayer.setEventControllerForTesting(
+        textureId: 1,
+        controller: controller,
+      );
 
-        final events = <VideoEvent>[];
-        final subscription = controller.stream.listen(events.add);
+      final events = <VideoEvent>[];
+      final subscription = controller.stream.listen(events.add);
 
-        iosPlayer.handleInitialized(
-          textureId: 1,
-          durationMs: 1000,
-          width: 1920,
-          height: 1080,
-          key: 'key1',
-        );
-        await Future<void>.delayed(Duration.zero);
-        expect(events.last.eventType, VideoEventType.initialized);
+      iosPlayer.handleInitialized(
+        textureId: 1,
+        durationMs: 1000,
+        width: 1920,
+        height: 1080,
+        key: 'key1',
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(events.last.eventType, VideoEventType.initialized);
 
-        // setDataSource resets tracking
-        await iosPlayer.setDataSource(
-          1,
-          DataSource(
-            sourceType: DataSourceType.network,
-            uri: 'https://test.com',
-          ),
-        );
+      // setDataSource resets tracking
+      await iosPlayer.setDataSource(
+        1,
+        DataSource(sourceType: DataSourceType.network, uri: 'https://test.com'),
+      );
 
-        iosPlayer.handleInitialized(
-          textureId: 1,
-          durationMs: 2000,
-          width: 1280,
-          height: 720,
-          key: 'key2',
-        );
-        await Future<void>.delayed(Duration.zero);
-        expect(events.length, 2);
-        expect(events.last.eventType, VideoEventType.initialized);
+      iosPlayer.handleInitialized(
+        textureId: 1,
+        durationMs: 2000,
+        width: 1280,
+        height: 720,
+        key: 'key2',
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(events.length, 2);
+      expect(events.last.eventType, VideoEventType.initialized);
 
-        // dispose resets tracking
-        await iosPlayer.dispose(1);
-        final freshController = StreamController<VideoEvent>.broadcast();
-        iosPlayer.setEventControllerForTesting(
-          textureId: 1,
-          controller: freshController,
-        );
-        final freshEvents = <VideoEvent>[];
-        final freshSub = freshController.stream.listen(freshEvents.add);
+      // dispose resets tracking
+      await iosPlayer.dispose(1);
+      final freshController = StreamController<VideoEvent>.broadcast();
+      iosPlayer.setEventControllerForTesting(
+        textureId: 1,
+        controller: freshController,
+      );
+      final freshEvents = <VideoEvent>[];
+      final freshSub = freshController.stream.listen(freshEvents.add);
 
-        iosPlayer.handleInitialized(
-          textureId: 1,
-          durationMs: 3000,
-          width: 640,
-          height: 360,
-          key: 'key3',
-        );
-        await Future<void>.delayed(Duration.zero);
-        expect(freshEvents.length, 1);
-        expect(freshEvents.last.eventType, VideoEventType.initialized);
+      iosPlayer.handleInitialized(
+        textureId: 1,
+        durationMs: 3000,
+        width: 640,
+        height: 360,
+        key: 'key3',
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(freshEvents.length, 1);
+      expect(freshEvents.last.eventType, VideoEventType.initialized);
 
-        await subscription.cancel();
-        await controller.close();
-        await freshSub.cancel();
-        await freshController.close();
-      },
-    );
+      await subscription.cancel();
+      await controller.close();
+      await freshSub.cancel();
+      await freshController.close();
+    });
 
     test('setScreenCaptureProtection invokes method channel', () async {
       TestWidgetsFlutterBinding.ensureInitialized();
       final methodCalls = <MethodCall>[];
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(
-            const MethodChannel('better_player_ios'),
-            (MethodCall call) async {
-              methodCalls.add(call);
-              return null;
-            },
-          );
+          .setMockMethodCallHandler(const MethodChannel('better_player_ios'), (
+            call,
+          ) async {
+            methodCalls.add(call);
+            return null;
+          });
 
       await iosPlayer.setScreenCaptureProtection(enabled: true);
       await iosPlayer.setScreenCaptureProtection(enabled: false);
@@ -468,7 +625,7 @@ void main() {
       final events = <bool>[];
       final subscription = iosPlayer.screenCaptureStream.listen(events.add);
 
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+      await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .handlePlatformMessage(
             'better_player_ios/screen_capture_stream',
             const StandardMethodCodec().encodeSuccessEnvelope(true),
@@ -476,7 +633,7 @@ void main() {
           );
       await pumpEventQueue();
 
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+      await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .handlePlatformMessage(
             'better_player_ios/screen_capture_stream',
             const StandardMethodCodec().encodeSuccessEnvelope(false),
@@ -488,13 +645,10 @@ void main() {
       await subscription.cancel();
     });
 
-    test(
-      'cleanupOrphanedPlayers disposes players matching numeric keys',
-      () {
-        iosPlayer.cleanupOrphanedPlayers(playersOverride: {1: Object()});
-        verify(() => mockPlayer.dispose()).called(1);
-      },
-    );
+    test('cleanupOrphanedPlayers disposes players matching numeric keys', () {
+      iosPlayer.cleanupOrphanedPlayers(playersOverride: {1: Object()});
+      verify(() => mockPlayer.dispose()).called(1);
+    });
 
     test(
       'cleanupOrphanedPlayers ignores non-matching or empty player maps',
@@ -513,13 +667,12 @@ void main() {
       TestWidgetsFlutterBinding.ensureInitialized();
       final methodCalls = <MethodCall>[];
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(
-            const MethodChannel('better_player_ios'),
-            (MethodCall call) async {
-              methodCalls.add(call);
-              return null;
-            },
-          );
+          .setMockMethodCallHandler(const MethodChannel('better_player_ios'), (
+            call,
+          ) async {
+            methodCalls.add(call);
+            return null;
+          });
 
       await iosPlayer.showExternalPlaybackPicker(textureId: 42);
 
@@ -539,7 +692,7 @@ void main() {
       final events = <bool>[];
       final subscription = iosPlayer.externalPlaybackStream.listen(events.add);
 
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+      await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .handlePlatformMessage(
             'better_player_ios/external_playback_stream',
             const StandardMethodCodec().encodeSuccessEnvelope(true),
@@ -547,7 +700,7 @@ void main() {
           );
       await pumpEventQueue();
 
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+      await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .handlePlatformMessage(
             'better_player_ios/external_playback_stream',
             const StandardMethodCodec().encodeSuccessEnvelope(false),
@@ -558,5 +711,141 @@ void main() {
       expect(events, [true, false]);
       await subscription.cancel();
     });
+
+    test(
+      'setDataSource with showNotification: true calls setupPlayerNotification',
+      () async {
+        await iosPlayer.setDataSource(
+          1,
+          DataSource(
+            sourceType: DataSourceType.network,
+            uri: 'https://example.com/video.mp4',
+            notificationConfiguration: const NotificationConfiguration(
+              showNotification: true,
+              title: 'Test Title',
+              author: 'Test Author',
+              imageUrl: 'https://example.com/cover.jpg',
+            ),
+          ),
+        );
+
+        verify(
+          () => mockPlayer.setupPlayerNotification(
+            'Test Title',
+            author: 'Test Author',
+            imageUrl: 'https://example.com/cover.jpg',
+          ),
+        ).called(1);
+      },
+    );
+
+    test(
+      'setDataSource with showNotification: false calls disposeRemoteNotifications',
+      () async {
+        await iosPlayer.setDataSource(
+          1,
+          DataSource(
+            sourceType: DataSourceType.network,
+            uri: 'https://example.com/video.mp4',
+            notificationConfiguration: const NotificationConfiguration(
+              showNotification: false,
+            ),
+          ),
+        );
+
+        verify(() => mockPlayer.disposeRemoteNotifications()).called(1);
+      },
+    );
+
+    test('dispose calls disposeRemoteNotifications', () async {
+      await iosPlayer.dispose(1);
+
+      verify(() => mockPlayer.disposeRemoteNotifications()).called(1);
+      verify(() => mockPlayer.dispose()).called(1);
+    });
+
+    test(
+      'preCache forwards headers, cacheKey, and videoExtension and normalizes null header values',
+      () async {
+        await iosPlayer.preCache(
+          DataSource(
+            sourceType: DataSourceType.network,
+            uri: 'https://example.com/video.mp4',
+            videoExtension: 'mp4',
+            headers: {
+              'Authorization': 'Bearer token-123',
+              'X-Nullable': null,
+            },
+            cacheConfiguration: const CacheConfiguration(
+              useCache: true,
+              key: 'custom-cache-key',
+            ),
+          ),
+          1024 * 1024,
+        );
+
+        expect(iosPlayer.preCacheCalls, hasLength(1));
+        final call = iosPlayer.preCacheCalls.single;
+        expect(call.url, 'https://example.com/video.mp4');
+        expect(call.cacheKey, 'custom-cache-key');
+        expect(call.videoExtension, 'mp4');
+        expect(call.headers, {
+          'Authorization': 'Bearer token-123',
+          'X-Nullable': '',
+        });
+      },
+    );
+
+    test('preCache forwards empty headers when headers are omitted', () async {
+      await iosPlayer.preCache(
+        DataSource(
+          sourceType: DataSourceType.network,
+          uri: 'https://example.com/video.mp4',
+        ),
+        1024 * 1024,
+      );
+
+      expect(iosPlayer.preCacheCalls, hasLength(1));
+      expect(iosPlayer.preCacheCalls.single.headers, isEmpty);
+    });
+
+    test(
+      'setDataSource with FairPlay DRM, custom headers, and useCache: true forwards all parameters',
+      () async {
+        await iosPlayer.create();
+        const certUrl = 'https://license.example.com/cert.der';
+        const licUrl = 'https://license.example.com/license';
+        const headers = {'Authorization': 'Bearer drm-token'};
+        await iosPlayer.setDataSource(
+          1,
+          DataSource(
+            sourceType: DataSourceType.network,
+            uri: 'https://example.com/protected.m3u8',
+            headers: headers,
+            cacheConfiguration: const CacheConfiguration(useCache: true),
+            drmConfiguration: const DrmConfiguration(
+              drmType: DrmType.fairplay,
+              certificateUrl: certUrl,
+              licenseUrl: licUrl,
+            ),
+          ),
+        );
+
+        verify(
+          () => mockPlayer.setDataSourceURLString(
+            'https://example.com/protected.m3u8',
+            key: any(named: 'key'),
+            certificateUrl: certUrl,
+            licenseUrl: licUrl,
+            headers: headers,
+            useCache: true,
+            cacheKey: any(named: 'cacheKey'),
+            cacheManager: any(named: 'cacheManager'),
+            overriddenDuration: any(named: 'overriddenDuration'),
+            videoExtension: any(named: 'videoExtension'),
+          ),
+        ).called(1);
+      },
+    );
   });
 }

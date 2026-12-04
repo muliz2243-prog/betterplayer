@@ -3,6 +3,36 @@
 - Added: `foregroundServiceType="dataSync"` service declaration and `FOREGROUND_SERVICE_DATA_SYNC` permission for downloads on Android 14 and later.
 - Added: Free space check before a download starts. The call fails with `download_no_space` when the device has less than 100 MB free.
 
+## 1.14.0
+- Fixed: Added ProGuard/R8 consumer rules (`proguard-rules.pro`) and `@Keep` annotations on JNI-accessed `BetterPlayer` members so release builds do not strip JNI bindings.
+- Fixed: Synchronized `BetterPlayerCache` operations, stopped deleting the cache directory while `SimpleCache` is open, and guarded `preCache` against 0-byte `SimpleCache` initialization when cache sizes are omitted or non-positive.
+- Fixed: Prevented notification NPE on Android API 24-25, ensured custom notification channels are created on API 26+, added unique per-player `MediaSession` IDs, detached old `PlayerNotificationManager` instances before creating new ones, and fixed `ImageWorker` cache file path and stream closing.
+- Fixed: Corrected `setAndroidMatchFrameRate` to call the generated `matchFrameRate` JNI setter instead of a nonexistent dynamic method.
+- Fixed: Released `ExoPlayer` and cleared its video surface before releasing `Surface` and `SurfaceTextureEntry` in `dispose()`, and guarded async JNI event callbacks after stream closure.
+- Fixed: Enabled Widevine multi-session DRM and configured `HttpMediaDrmCallback` with cross-protocol redirects and the resolved `User-Agent`.
+- Fixed: Enabled audio focus handling by default and forwarded `onPlayWhenReadyChanged` and `onPositionDiscontinuity` seek events from `ExoPlayer` to Flutter.
+
+## 1.13.2
+- Fixed: Disposed native player instances when the Flutter engine detaches to prevent background audio leaks (by @SuperWes).
+
+## 1.13.1
+- Fixed: Resolved audio tracks JSON getter access in FFI wrapper.
+- Updated: Bumped `better_player_platform_interface` constraint to `^1.8.0` to resolve constructor compatibility during dependency lower-bound analysis.
+
+## 1.13.0
+- Added: `getAudioTracks` implementation to query audio tracks from Media3 `trackSelector.currentMappedTrackInfo`.
+- Fixed: Improved `setAudioTrack` matching logic to resolve multi-audio tracks by index and language when container tracks lack explicit labels.
+
+## 1.12.0
+- Updated: Upgraded `androidx.media3` to `1.11.1`, `androidx.lifecycle` to `2.11.0`, `androidx.annotation` to `1.11.0`, and `androidx.work:work-runtime` to `2.12.0`.
+- Updated: Removed legacy unused `androidx.media:media` dependency and imports.
+
+- Fixed: Pre-cache worker falsely reporting HTTP errors as completed downloads.
+- Fixed: Widevine DRM defaulting to L3 software security level when drmSecurityLevel is not specified.
+
+## 1.11.0
+- Updated: Modernized `analysis_options.yaml` to inherit root options and resolved static analysis lints.
+
 ## 1.10.1
 - Fixed: Synchronized `BetterPlayerApi.activity` during activity configuration changes and removed duplicated screen capture protection logic.
 
@@ -71,6 +101,7 @@
 ## 1.0.0
 * Updated: Extracted Android native code from the core package into a standalone federated plugin package (`better_player_android`).
 * Fixed: Added missing `result.success(null)` for `setMixWithOthers` method channel call.
+
 
 
 

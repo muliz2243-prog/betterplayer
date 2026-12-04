@@ -37,10 +37,13 @@ class BetterPlayerPlugin : FlutterPlugin, ActivityAware, MethodCallHandler {
     }
 
     override fun onDetachedFromEngine(binding: FlutterPluginBinding) {
-        BetterPlayerApi.textureRegistry = null
+        if (BetterPlayerApi.textureRegistry === binding.textureRegistry) {
+            BetterPlayerApi.textureRegistry = null
+        }
         PlayerDownloadChannel.attach(null)
         channel?.setMethodCallHandler(null)
         channel = null
+        BetterPlayerApi.disposePlayers(binding.textureRegistry)
         context = null
         releaseCache()
     }

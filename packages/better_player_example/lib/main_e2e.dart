@@ -1,25 +1,28 @@
+// Suppresses deprecated member use diagnostics for end-to-end testing harness.
 // ignore_for_file: deprecated_member_use
 
 import 'dart:async';
 
 import 'package:better_player/better_player.dart';
-import 'package:better_player_example/constants.dart';
 import 'package:better_player_example/pages/feed_render_e2e_page.dart';
 import 'package:better_player_example/pages/ffi_test_page.dart';
 import 'package:better_player_example/pages/seek_e2e_page.dart';
+import 'package:better_player_example/utils/e2e_local_media_server.dart';
 import 'package:better_player_example/utils/example_io_utils.dart';
+import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
-import 'package:material_ui/material_ui.dart' as m3;
+import 'package:flutter_localizations/flutter_localizations.dart'
+    hide GlobalCupertinoLocalizations, GlobalMaterialLocalizations;
+import 'package:material_ui/material_ui.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   if (kIsWeb) {
     SemanticsBinding.instance.ensureSemantics();
   }
+  unawaited(E2ELocalMediaServer.ensureStarted());
   runApp(const BetterPlayerE2EApp());
 }
 
@@ -30,8 +33,9 @@ class BetterPlayerE2EApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return const MaterialApp(
       localizationsDelegates: [
-        ...GlobalMaterialLocalizations.delegates,
-        m3.GlobalMaterialLocalizations.delegate,
+        GlobalMaterialLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
       ],
       home: E2EPlayerPage(),
     );
@@ -42,7 +46,7 @@ class E2EPlayerPage extends StatefulWidget {
   const E2EPlayerPage({super.key});
 
   @override
-  _E2EPlayerPageState createState() => _E2EPlayerPageState();
+  State<E2EPlayerPage> createState() => _E2EPlayerPageState();
 }
 
 class _E2EPlayerPageState extends State<E2EPlayerPage> {
@@ -112,16 +116,26 @@ class _E2EPlayerPageState extends State<E2EPlayerPage> {
     );
     _betterPlayerController = BetterPlayerController(betterPlayerConfiguration);
 
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _setupDataSource(
-        url: Constants.bugBuckBunnyVideoUrl,
-        type: DataSourceType.network,
-      );
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      await E2ELocalMediaServer.ensureStarted();
+      if (!mounted) {
+        return;
+      }
+      if (_currentUrl == null) {
+        _setupDataSource(
+          url: E2ELocalMediaServer.mp4Url,
+          type: DataSourceType.network,
+        );
+      }
       _betterPlayerController.setControlsAlwaysVisible(true);
     });
 
     _betterPlayerController.addEventsListener((event) {
       _emittedEvents.add(event.betterPlayerEventType);
+      if (event.betterPlayerEventType == PlayerEventType.metadataReady &&
+          mounted) {
+        setState(() {});
+      }
       if (!_allCoreEventsVerified &&
           _emittedEvents.containsAll(_requiredCoreEvents)) {
         if (mounted) {
@@ -176,14 +190,13 @@ class _E2EPlayerPageState extends State<E2EPlayerPage> {
           _errorDescription = err;
         });
         if (err != null &&
-            (err.contains('TLS') || err.contains('-1200')) &&
-            _currentUrl == Constants.bugBuckBunnyVideoUrl &&
+            _currentUrl == E2ELocalMediaServer.mp4Url &&
             _mp4RetryCount < 3) {
           _mp4RetryCount++;
           Future<void>.delayed(const Duration(seconds: 1), () {
-            if (mounted && _currentUrl == Constants.bugBuckBunnyVideoUrl) {
+            if (mounted && _currentUrl == E2ELocalMediaServer.mp4Url) {
               _setupDataSource(
-                url: Constants.bugBuckBunnyVideoUrl,
+                url: E2ELocalMediaServer.mp4Url,
                 type: DataSourceType.network,
               );
             }
@@ -223,7 +236,7 @@ class _E2EPlayerPageState extends State<E2EPlayerPage> {
       type,
       url,
       drmConfiguration: drmConfiguration,
-      subtitles: url == Constants.bugBuckBunnyVideoUrl
+      subtitles: url == E2ELocalMediaServer.mp4Url
           ? [
               PlayerSubtitlesSource(
                 type: PlayerSubtitlesSourceType.memory,
@@ -233,7 +246,7 @@ class _E2EPlayerPageState extends State<E2EPlayerPage> {
               ),
             ]
           : null,
-      asmsTrackNames: url == Constants.hlsTestStreamUrl
+      asmsTrackNames: url == E2ELocalMediaServer.hlsUrl
           ? const [
               'Track 1',
               'Track 2',
@@ -350,11 +363,11 @@ class _E2EPlayerPageState extends State<E2EPlayerPage> {
       playlistController.setupDataSourceList([
         PlayerDataSource(
           DataSourceType.network,
-          Constants.bugBuckBunnyVideoUrl,
+          E2ELocalMediaServer.mp4Url,
         ),
         PlayerDataSource(
           DataSourceType.network,
-          Constants.forBiggerBlazesUrl,
+          E2ELocalMediaServer.secondaryMp4Url,
         ),
       ]);
       final resetToFirst = playlistController.currentDataSourceIndex == 0;
@@ -380,7 +393,7 @@ class _E2EPlayerPageState extends State<E2EPlayerPage> {
       tempController.setupDataSource(
         PlayerDataSource(
           DataSourceType.network,
-          Constants.bugBuckBunnyVideoUrl,
+          E2ELocalMediaServer.mp4Url,
         ),
       ),
     );
@@ -404,7 +417,9 @@ class _E2EPlayerPageState extends State<E2EPlayerPage> {
           _listVideoPlayerController.seekTo(const Duration(seconds: 2));
         }
         _listVideoPlayerController.setMixWithOthers(true);
-      } catch (_) {}
+      } on Object catch (_) {
+        // Ignored.
+      }
       if (mounted) {
         setState(() {
           _listPlayerVerified = true;
@@ -414,21 +429,23 @@ class _E2EPlayerPageState extends State<E2EPlayerPage> {
   }
 
   Future<void> _setupLocalFileDataSource() async {
+    debugPrint('[_setupLocalFileDataSource] Triggered');
     try {
       final byteData = await rootBundle.load('assets/testvideo.mp4');
       final filePath = await ExampleIoUtils.writeTempFile(
-        fileName: 'better_player_windows_local_test.mp4',
+        fileName: 'better_player_local_test.mp4',
         bytes: byteData.buffer.asUint8List(
           byteData.offsetInBytes,
           byteData.lengthInBytes,
         ),
       );
+      debugPrint('[_setupLocalFileDataSource] File written to: $filePath');
       _setupDataSource(
         url: filePath,
         type: DataSourceType.file,
       );
-    } catch (e) {
-      debugPrint('Failed to setup local file: $e');
+    } on Object catch (e, stack) {
+      debugPrint('Failed to setup local file: $e\n$stack');
     }
   }
 
@@ -498,11 +515,11 @@ class _E2EPlayerPageState extends State<E2EPlayerPage> {
                         betterPlayerDataSourceList: [
                           PlayerDataSource(
                             DataSourceType.network,
-                            Constants.bugBuckBunnyVideoUrl,
+                            E2ELocalMediaServer.mp4Url,
                           ),
                           PlayerDataSource(
                             DataSourceType.network,
-                            Constants.forBiggerBlazesUrl,
+                            E2ELocalMediaServer.secondaryMp4Url,
                           ),
                         ],
                       )
@@ -513,7 +530,7 @@ class _E2EPlayerPageState extends State<E2EPlayerPage> {
                           BetterPlayerListVideoPlayer(
                             PlayerDataSource(
                               DataSourceType.network,
-                              Constants.bugBuckBunnyVideoUrl,
+                              E2ELocalMediaServer.mp4Url,
                             ),
                             configuration: const PlayerConfiguration(
                               aspectRatio: 16 / 9,
@@ -585,7 +602,7 @@ class _E2EPlayerPageState extends State<E2EPlayerPage> {
                 runSpacing: 4,
                 children: [
                   if (_isDataSourceInitialized &&
-                      _currentUrl == Constants.bugBuckBunnyVideoUrl)
+                      _currentUrl == E2ELocalMediaServer.mp4Url)
                     Semantics(
                       identifier: 'better_player_e2e_mp4_initialized',
                       label: 'better_player_e2e_mp4_initialized',
@@ -607,7 +624,7 @@ class _E2EPlayerPageState extends State<E2EPlayerPage> {
                       ),
                     ),
                   if (_isDataSourceInitialized &&
-                      _currentUrl == Constants.hlsTestStreamUrl &&
+                      _currentUrl == E2ELocalMediaServer.hlsUrl &&
                       _betterPlayerController.betterPlayerAsmsTracks.isNotEmpty)
                     Semantics(
                       identifier: 'better_player_e2e_hls_initialized',
@@ -836,10 +853,16 @@ class _E2EPlayerPageState extends State<E2EPlayerPage> {
                     container: true,
                     button: true,
                     child: ElevatedButton(
-                      onPressed: () => _setupDataSource(
-                        url: Constants.bugBuckBunnyVideoUrl,
-                        type: DataSourceType.network,
-                      ),
+                      onPressed: () async {
+                        await E2ELocalMediaServer.ensureStarted();
+                        if (!mounted) {
+                          return;
+                        }
+                        _setupDataSource(
+                          url: E2ELocalMediaServer.mp4Url,
+                          type: DataSourceType.network,
+                        );
+                      },
                       child: const Text('MP4'),
                     ),
                   ),
@@ -869,10 +892,16 @@ class _E2EPlayerPageState extends State<E2EPlayerPage> {
                     container: true,
                     button: true,
                     child: ElevatedButton(
-                      onPressed: () => _setupDataSource(
-                        url: Constants.hlsTestStreamUrl,
-                        type: DataSourceType.network,
-                      ),
+                      onPressed: () async {
+                        await E2ELocalMediaServer.ensureStarted();
+                        if (!mounted) {
+                          return;
+                        }
+                        _setupDataSource(
+                          url: E2ELocalMediaServer.hlsUrl,
+                          type: DataSourceType.network,
+                        );
+                      },
                       child: const Text('HLS'),
                     ),
                   ),
@@ -882,11 +911,16 @@ class _E2EPlayerPageState extends State<E2EPlayerPage> {
                     container: true,
                     button: true,
                     child: ElevatedButton(
-                      onPressed: () => _setupDataSource(
-                        url:
-                            'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/404.mp4',
-                        type: DataSourceType.network,
-                      ),
+                      onPressed: () async {
+                        await E2ELocalMediaServer.ensureStarted();
+                        if (!mounted) {
+                          return;
+                        }
+                        _setupDataSource(
+                          url: E2ELocalMediaServer.errorUrl,
+                          type: DataSourceType.network,
+                        );
+                      },
                       child: const Text('Invalid'),
                     ),
                   ),

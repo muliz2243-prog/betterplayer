@@ -99,7 +99,7 @@ class BetterPlayerController {
 
   /// List of active event listeners that have subscribed to the player's event stream.
   /// Listeners will receive real-time updates for state changes, buffering, and user interactions.
-  final List<Function(PlayerEvent)?> _eventListeners = [];
+  final List<void Function(PlayerEvent)?> _eventListeners = [];
 
   /// List of internal callbacks for low-level video player changes.
   /// Triggers whenever the internal engine reports a state change (initialization, buffering, completion).
@@ -346,17 +346,22 @@ class BetterPlayerController {
 
   /// Exposes a read-only list of all currently active event listeners subscribed to the player.
   /// Used primarily for debugging or routing global event streams without modifying active subscriptions.
-  List<Function(PlayerEvent)?> get eventListeners => _eventListeners.length <= 1
-      ? const <Function(PlayerEvent)>[]
+  List<void Function(PlayerEvent)?> get eventListeners =>
+      _eventListeners.length <= 1
+      ? const <void Function(PlayerEvent)>[]
       : _eventListeners.sublist(1);
 
   /// Retrieves the primary global event listener defined within the configuration.
   /// This listener receives every state change and interaction event emitted by the player.
-  Function(PlayerEvent)? get eventListener =>
+  void Function(PlayerEvent)? get eventListener =>
       betterPlayerConfiguration.eventListener;
 
   /// Returns true if the player is currently rendered in full screen mode, false otherwise.
   bool get isFullScreen => _viewState.isFullScreen;
+
+  /// Returns true if the current full screen was entered for Android
+  /// Picture-in-Picture rather than by the user.
+  bool get isFullScreenForPip => _viewState.isFullScreenForPip;
 
   /// Returns the actively configured data source detailing the media URL, DRM, and format.
   /// Returns null if no data source has been established yet.
@@ -380,11 +385,8 @@ class BetterPlayerController {
   /// The exact subtitle line that should currently be rendered on the screen
   /// based on the video's current playback position.
   PlayerSubtitle? get renderedSubtitle => _subtitleState.renderedSubtitle;
-  set renderedSubtitle(PlayerSubtitle? value) =>
-      _subtitleState = _subtitleState.copyWith(
-        renderedSubtitle: value,
-        clearRenderedSubtitle: value == null,
-      );
+  set renderedSubtitle(PlayerSubtitle? value) => _subtitleState = _subtitleState
+      .copyWith(renderedSubtitle: value, clearRenderedSubtitle: value == null);
 
   /// Active embedded closed caption text lines emitted by the native engine.
   List<String> get activeCaptions => _subtitleState.activeCaptions;
@@ -573,6 +575,10 @@ class BetterPlayerController {
         hasCurrentDataSourceInitialized: true,
       );
       _postEvent(PlayerEvent(PlayerEventType.initialized));
+      if (_betterPlayerDataSource?.useAsmsAudioTracks != false &&
+          _trackState.asmsAudioTracks.isEmpty) {
+        unawaited(getAudioTracks());
+      }
       final currentSubtitle = _subtitleState.subtitlesSource;
       if (currentSubtitle != null) {
         if (currentSubtitle.type == PlayerSubtitlesSourceType.embedded) {

@@ -1,6 +1,7 @@
 import 'package:better_player/src/engine/player_engine_controller.dart';
 import 'package:better_player_platform_interface/better_player_platform_interface.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
+import 'package:material_ui/material_ui.dart';
 
 class MockPlayerEngineController extends PlayerEngineController {
   MockPlayerEngineController() : super(autoCreate: false) {
@@ -87,6 +88,8 @@ class MockPlayerEngineController extends PlayerEngineController {
     String? imageUrl,
     String? notificationChannelName,
     Duration? overriddenDuration,
+    DrmType? drmType,
+    String? token,
     String? licenseUrl,
     String? certificateUrl,
     Map<String, String>? drmHeaders,
@@ -96,6 +99,8 @@ class MockPlayerEngineController extends PlayerEngineController {
     String? videoExtension,
   }) async {
     this.headers = headers;
+    this.drmType = drmType;
+    this.token = token;
     this.drmSecurityLevel = drmSecurityLevel;
     value = value.copyWith(duration: const Duration(seconds: 1));
   }
@@ -103,6 +108,7 @@ class MockPlayerEngineController extends PlayerEngineController {
   @override
   Future<void> setFileDataSource(
     String filePath, {
+    String? videoExtension,
     bool? showNotification,
     String? title,
     String? author,
@@ -110,8 +116,13 @@ class MockPlayerEngineController extends PlayerEngineController {
     String? notificationChannelName,
     Duration? overriddenDuration,
     String? activityName,
+    DrmType? drmType,
+    String? token,
     String? clearKey,
   }) async {
+    this.drmType = drmType;
+    this.token = token;
+    lastFilePath = filePath;
     value = value.copyWith(duration: const Duration(seconds: 1));
   }
 
@@ -131,6 +142,9 @@ class MockPlayerEngineController extends PlayerEngineController {
   }
 
   Map<String, String?>? headers;
+  DrmType? drmType;
+  String? token;
+  String? lastFilePath;
   DrmSecurityLevel? drmSecurityLevel;
   bool isPipSupported = false;
 
@@ -155,6 +169,16 @@ class MockPlayerEngineController extends PlayerEngineController {
     lastPipLeft = left;
     lastPipWidth = width;
     lastPipHeight = height;
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      value = value.copyWith(isPip: true);
+    }
+  }
+
+  @override
+  Future<void> disablePictureInPicture() async {
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      value = value.copyWith(isPip: false);
+    }
   }
 
   String? lastTextTrackName;

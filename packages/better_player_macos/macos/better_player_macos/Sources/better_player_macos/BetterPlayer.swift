@@ -27,6 +27,7 @@ public typealias FlutterResult = (Any?) -> Void
     @objc public func preCacheURL(_ url: URL, cacheKey: String?, videoExtension: String?, withHeaders headers: [NSObject: AnyObject], completionHandler: ((_ success: Bool) -> Void)?) {}
     @objc public func stopPreCache(_ url: URL, cacheKey: String?, completionHandler: ((_ success: Bool) -> Void)?) {}
     @objc public func clearCache() {}
+    func getMimeType(url: URL, explicitVideoExtension: String?) -> (String, String) { return ("", "") }
 }
 #endif
 import Foundation
@@ -328,7 +329,16 @@ private var externalPlaybackActiveContext = 0
             let videoExtInternal = videoExtension
             item = cacheManager.getCachingPlayerItemForNormalPlayback(url, cacheKey: cacheKeyInternal, videoExtension: videoExtInternal, headers: headers as [NSObject: AnyObject]) ?? AVPlayerItem(url: url)
         } else {
-            let asset = AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": headers])
+            var options: [String: Any] = ["AVURLAssetHTTPHeaderFieldsKey": headers]
+            // AVFoundation picks the container format from the URL's extension, so
+            // files without one need it provided. The public override key needs macOS 14+.
+            if #available(macOS 14.0, *), let videoExtension = videoExtension, !videoExtension.isEmpty {
+                let mimeType = cacheManager.getMimeType(url: url, explicitVideoExtension: videoExtension).1
+                if !mimeType.isEmpty {
+                    options[AVURLAssetOverrideMIMETypeKey] = mimeType
+                }
+            }
+            let asset = AVURLAsset(url: url, options: options)
             if let certificateUrl = certificateUrl, !certificateUrl.isEmpty {
                 let certURL = URL(string: certificateUrl)
                 let licURL = licenseUrl.flatMap { URL(string: $0) }
@@ -459,11 +469,13 @@ private var externalPlaybackActiveContext = 0
                 }
                 if player.timeControlStatus == .paused {
                     lastAvPlayerTimeControlStatus = player.timeControlStatus
+                    isPlaying = false
                     callback?.onPause(key: key)
                     return
                 }
                 if player.timeControlStatus == .playing {
                     lastAvPlayerTimeControlStatus = player.timeControlStatus
+                    isPlaying = true
                     callback?.onPlay(key: key)
                 }
             }
@@ -476,7 +488,9 @@ private var externalPlaybackActiveContext = 0
                 }
             }
 
-            if player.rate == 0 && CMTimeCompare(player.currentItem?.currentTime() ?? .zero, .zero) == 1 && (player.currentItem?.duration ?? .zero).isValid && CMTimeCompare(player.currentItem?.currentTime() ?? .zero, player.currentItem?.duration ?? .zero) == -1 && isPlaying {
+            // In PiP, AVKit buffers before it resumes. A forced play() during this wait makes the video stutter.
+            let isPipActive = pipController?.isPictureInPictureActive == true
+            if !isPipActive && player.rate == 0 && CMTimeCompare(player.currentItem?.currentTime() ?? .zero, .zero) == 1 && (player.currentItem?.duration ?? .zero).isValid && CMTimeCompare(player.currentItem?.currentTime() ?? .zero, player.currentItem?.duration ?? .zero) == -1 && isPlaying {
                 handleStalled()
             }
             return
@@ -581,6 +595,10 @@ private var externalPlaybackActiveContext = 0
         }
         if !observersAdded, let current = player.currentItem { addObservers(current) }
         if isPlaying {
+            // In PiP, AVKit controls the resume. Do not force playImmediately while it plays or buffers.
+            let isPipResuming = pipController?.isPictureInPictureActive == true &&
+                (player.timeControlStatus == .playing || player.timeControlStatus == .waitingToPlayAtSpecifiedRate)
+            if isPipResuming { return }
             applyPlayerRate()
         } else {
             player.pause()
@@ -746,7 +764,7 @@ private var externalPlaybackActiveContext = 0
     ///   - speed: The playback speed.
     @objc public func setSpeed(_ speed: Double) {
         BetterPlayerApi.log(0, "setSpeed: \(speed)")
-        guard speed >= 0, speed <= 4.0 else { return }
+        guard speed >= 0, speed <= 10.0 else { return }
         playerRate = Float(speed == 0.0 ? 1.0 : speed)
         if isPlaying {
             applyPlayerRate()
@@ -871,6 +889,32 @@ private var externalPlaybackActiveContext = 0
     }
 
     // MARK: - Audio & Tracks
+
+    /// Returns a JSON string of available audio tracks.
+    @objc public func getAudioTracksJson() -> String {
+        guard let group = player.currentItem?.asset.mediaSelectionGroup(forMediaCharacteristic: AVMediaCharacteristic.audible) else {
+            return "[]"
+        }
+        var tracks: [[String: Any]] = []
+        let options = group.options
+        for (index, option) in options.enumerated() {
+            let metas = AVMetadataItem.metadataItems(from: option.commonMetadata, withKey: AVMetadataKey.commonKeyTitle as (NSCopying & NSObjectProtocol), keySpace: .common)
+            let title = metas.first?.stringValue ?? ""
+            let displayName = option.displayName
+            let lang = option.extendedLanguageTag ?? option.locale?.identifier ?? "und"
+            let label = !title.isEmpty ? title : (!displayName.isEmpty ? displayName : "Track \(index)")
+            tracks.append([
+                "index": index,
+                "label": label,
+                "language": lang
+            ])
+        }
+        if let data = try? JSONSerialization.data(withJSONObject: tracks, options: []),
+           let jsonString = String(data: data, encoding: .utf8) {
+            return jsonString
+        }
+        return "[]"
+    }
 
     /// Sets the audio track by name and index.
     /// - Parameters:

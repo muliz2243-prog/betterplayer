@@ -32,8 +32,18 @@ class CacheWorker(
         val url = data.getString(BetterPlayerPlugin.URL_PARAMETER)
         val cacheKey = data.getString(BetterPlayerPlugin.CACHE_KEY_PARAMETER)
         val preCacheSize = data.getLong(BetterPlayerPlugin.PRE_CACHE_SIZE_PARAMETER, 0)
-        val maxCacheSize = data.getLong(BetterPlayerPlugin.MAX_CACHE_SIZE_PARAMETER, 0)
-        val maxCacheFileSize = data.getLong(BetterPlayerPlugin.MAX_CACHE_FILE_SIZE_PARAMETER, 0)
+        val rawMaxCacheSize = data.getLong(BetterPlayerPlugin.MAX_CACHE_SIZE_PARAMETER, 0)
+        val rawMaxCacheFileSize = data.getLong(BetterPlayerPlugin.MAX_CACHE_FILE_SIZE_PARAMETER, 0)
+        val maxCacheSize = if (rawMaxCacheSize > 0) {
+            rawMaxCacheSize
+        } else {
+            BetterPlayerCache.DEFAULT_MAX_CACHE_SIZE
+        }
+        val maxCacheFileSize = if (rawMaxCacheFileSize > 0) {
+            rawMaxCacheFileSize
+        } else {
+            BetterPlayerCache.DEFAULT_MAX_CACHE_FILE_SIZE
+        }
         var lastReportedBytes = 0L
 
         try {
@@ -117,8 +127,9 @@ class CacheWorker(
                 return Result.success()
             }
             Log.e(TAG, "Pre cache exception", exception)
-            // If it's HttpDataSourceException or EOFException (file smaller than preCacheSize) we can consider it success
-            return if (exception is HttpDataSourceException || exception is java.io.EOFException) {
+            // If it's EOFException (file smaller than preCacheSize) we can consider it success
+            val isEof = exception is java.io.EOFException || exception.cause is java.io.EOFException
+            return if (isEof && lastReportedBytes > 0) {
                 BetterPlayerApi.reportPreCacheProgress(
                     url ?: "",
                     cacheKey,

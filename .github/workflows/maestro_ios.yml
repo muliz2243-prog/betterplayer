@@ -3,8 +3,22 @@ name: Maestro iOS flow
 on:
   push:
     branches: [ master ]
+    paths:
+      - 'packages/better_player/**'
+      - 'packages/better_player_ios/**'
+      - 'packages/better_player_platform_interface/**'
+      - 'packages/better_player_example/**'
+      - 'e2e/maestro/ios/**'
+      - '.github/workflows/maestro_ios.yml'
   pull_request:
     branches: [ master ]
+    paths:
+      - 'packages/better_player/**'
+      - 'packages/better_player_ios/**'
+      - 'packages/better_player_platform_interface/**'
+      - 'packages/better_player_example/**'
+      - 'e2e/maestro/ios/**'
+      - '.github/workflows/maestro_ios.yml'
   workflow_dispatch:
 
 concurrency:
@@ -73,21 +87,26 @@ jobs:
 
       - name: Install Maestro
         run: |
-          if [ ! -d "$HOME/.maestro/bin" ]; then
-            curl -Ls "https://get.maestro.mobile.dev" | bash
+          if [ ! -x "$HOME/.maestro/bin/maestro" ]; then
+            echo "Attempting standard Maestro install..."
+            curl -Ls "https://get.maestro.mobile.dev" | bash || true
+          fi
+          if [ ! -x "$HOME/.maestro/bin/maestro" ]; then
+            echo "Standard installer failed. Fetching Maestro via GitHub API..."
+            ASSET_URL=$(curl -s -H "Authorization: token ${{ secrets.GITHUB_TOKEN }}" https://api.github.com/repos/mobile-dev-inc/maestro/releases/latest | jq -r '.assets[] | select(.name == "maestro.zip") | .url')
+            curl -sL -H "Authorization: token ${{ secrets.GITHUB_TOKEN }}" -H "Accept: application/octet-stream" "$ASSET_URL" -o /tmp/maestro.zip
+            unzip -q -o /tmp/maestro.zip -d /tmp/maestro_extract
+            mkdir -p "$HOME/.maestro"
+            cp -r /tmp/maestro_extract/maestro/* "$HOME/.maestro/"
+            chmod +x "$HOME/.maestro/bin/maestro"
           fi
           echo "$HOME/.maestro/bin" >> $GITHUB_PATH
+          "$HOME/.maestro/bin/maestro" --version
 
       - name: Start Simulator Boot
         run: |
           # Disable macOS application firewall to prevent network socket drops
           sudo /usr/libexec/ApplicationFirewall/socketfilterfw --setglobalstate off || true
-
-          # Unlock keychain to prevent trustd evaluation hangs
-          security unlock-keychain -p "" ~/Library/Keychains/login.keychain-db || true
-
-          # Block outbound UDP 443 to force fallback from unstable QUIC/HTTP3 to standard TCP TLS
-          echo "block return out proto udp from any to any port 443" | cat /etc/pf.conf - | sudo pfctl -Ef - || true
 
           # Use the first available iPhone simulator
           DEVICE_UUID=$(xcrun simctl list devices available | grep "iPhone" | head -1 | awk -F '[()]' '{print $2}')
@@ -114,16 +133,6 @@ jobs:
           echo "Waiting for device $DEVICE_UUID to boot..."
           xcrun simctl bootstatus $DEVICE_UUID -b
           xcrun simctl spawn booted defaults write com.apple.CFNetwork CFNetworkDisableHTTP3 -bool true || true
-
-          echo "Verifying simulator network readiness..."
-          for i in {1..15}; do
-            if xcrun simctl spawn booted curl -sI https://cdn.jsdelivr.net/npm/big-buck-bunny-1080p@0.0.6/video.mp4 | grep -q "HTTP"; then
-              echo "Simulator network is ready"
-              break
-            fi
-            echo "Waiting for simulator network stack ($i/15)..."
-            sleep 2
-          done
 
       - name: Install App
         run: |

@@ -1,4 +1,11 @@
-## Unreleased
+## 1.8.1
+- Updated: Relaxed `meta` dependency constraint to `^1.18.0` for Flutter SDK compatibility.
+
+## 1.8.0
+- Added: `getAudioTracks` method to `BetterPlayerPlatform` to retrieve audio tracks from the native player.
+- Updated: Updated doc comment for `setSpeed` to reflect the new 10.0 limit.
+
+## 1.7.1
 - Updated: Aligned analysis options with root `analysis_options.yaml` and resolved linter warnings across models and tests.
 - Added: `DownloadState`, `DownloadProgress`, `downloadProgressStream`, `BetterPlayerDownloadCallback`, and the `startDownload`, `stopDownload`, and `deleteDownload` methods on `BetterPlayerPlatform` for offline stream downloads.
 

@@ -1,7 +1,59 @@
 ## Unreleased
-- Added: Unit test coverage for `PlayerEngineController`, `PlayerClosedCaption`, and all core controller extensions (`PlayerDataSourceExtension`, `PlayerEventsExtension`, `PlayerPlaybackExtension`, `PlayerPlaylistExtension`, `PlayerSubtitleExtension`, `PlayerTrackExtension`, `PlayerTranslationsExtension`, `PlayerViewStateExtension`).
 - Added: Offline DASH and HLS downloads via `BetterPlayerController.startDownload`, `stopDownload`, `deleteDownload`, `downloadProgressStream`, and `setDownloadCallback` (#600).
-- Updated: Aligned `packages/better_player` analysis options with root `analysis_options.yaml`, enabling strict lint rules including `unawaited_futures` and `avoid_catches_without_on_clauses` while resolving issues across controls, HLS parsing, data sources, and tests.
+
+## 1.39.0
+- Fixed: Forwarded `drmType` and `token` to platform DRM configuration for Web and Token DRM compatibility, and copied headers to prevent `UnsupportedError` on unmodifiable header maps.
+- Fixed: Wrapped fullscreen route, overflow bottom sheets, and about dialog in `Localizations.override` for `MaterialLocalizations` and `CupertinoLocalizations` to prevent crashes in apps using `package:flutter/material.dart`.
+- Fixed: Corrected HLS WebVTT `X-TIMESTAMP-MAP` offset computation (`mpegtsDuration - localDuration` per RFC 8216) and supported `LOCAL:00:00:00.000` headers.
+- Fixed: Corrected inverted initialization guard in `position` and `absolutePosition`, prevented `dispose()` deadlocks on uninitialized engine instances, and guarded `Completer` completions in `PlayerEngineController`.
+- Fixed: Added app lifecycle observer to `BetterPlayerFeed` to pause background playback, and guarded fast swipe index updates in `BetterPlayerFeedController`.
+- Fixed: Prevented `.null` temporary file generation for memory data sources, closed `http.Client` instances in ASMS and subtitle parsers, and preserved `VideoFormat.dash` without `.mpd` in manifest URLs.
+- Updated: Relaxed `meta` dependency constraint to `^1.18.0` for Flutter SDK compatibility.
+- Updated: Bumped federated sub-packages: `better_player_android` to `^1.14.0`, `better_player_ios` to `^1.16.0`, `better_player_platform_interface` to `^1.8.1`, and `better_player_web` to `^1.7.0`.
+
+## 1.38.0
+- Added: `PlayerSubtitlesConfiguration.textBackgroundHorizontalPadding` to configure horizontal padding inside subtitle background boxes (by @SuperWes).
+- Fixed: Prevented PiP window freezing on Android 15+ by bypassing orientation and system UI changes during PiP fullscreen (by @SuperWes).
+- Fixed: Dropped duplicate `pipStart` and `pipStop` events on Android (by @SuperWes).
+- Fixed: `PlayerDataSource.file` now accepts `videoExtension` and forwards it to the platform, so local files without an extension can play on iOS and macOS (by @Henry-Hiles).
+- Updated: Bumped federated sub-packages: `better_player_android` to `^1.13.2`, `better_player_ios` to `^1.15.0`, and `better_player_macos` to `^1.10.0`.
+
+## 1.37.0
+- Added: Swift Package Manager support for iOS and macOS via `FlutterFramework` dependency in `Package.swift` (by @hellohuanlin).
+- Fixed: Resolved Picture in Picture stutter on resume and synchronized playback state with native PiP controls on iOS and macOS (by @Marionetista).
+- Fixed: Resolved audio tracks JSON getter access in Android FFI wrapper.
+- Updated: Bumped federated sub-packages: `better_player_android` to `^1.13.1`, `better_player_ios` to `^1.14.0`, `better_player_linux` to `^1.1.1`, `better_player_macos` to `^1.9.0`, `better_player_web` to `^1.6.1`, and `better_player_windows` to `^1.5.1`.
+
+## 1.36.0
+- Added: Initial **EXPERIMENTAL** Tizen platform implementation in `packages/better_player_tizen`.
+
+## 1.35.0
+- Added: `BetterPlayerController.getAudioTracks()` to discover and retrieve audio tracks from both HLS/DASH manifests and native container formats (MKV, MP4, WebM).
+- Updated: Increased playback speed ceiling from `4.0` to `10.0` across `setSpeed()`.
+- Updated: Bumped federated sub-packages: `better_player_platform_interface` to `^1.8.0`, `better_player_android` to `^1.13.0`, `better_player_ios` to `^1.13.0`, `better_player_linux` to `^1.1.0`, `better_player_macos` to `^1.8.0`, `better_player_web` to `^1.6.0`, and `better_player_windows` to `^1.5.0`.
+
+## 1.34.0
+- [BREAKING_CHANGE] Updated: Streamlined `BetterPlayerFeedController` collection and lease methods. Replaced `insertDataSources` with `insertAll({required int index, required List<PlayerDataSource> sources, List<String>? ids})`, replaced `replaceAt` with `replace({required int index, required PlayerDataSource dataSource, String? id})`, replaced `getLeaseNotifier(index)` with `leaseNotifier(index)`, and required named parameters on `insert({required int index, required PlayerDataSource dataSource, String? id})`. Removed unused `feedConfiguration` constructor parameter.
+- [BREAKING_CHANGE] Updated: Removed unused `onProgress` parameter from `PlayerEngineController.preCache` (all pre-cache events flow through `preCacheProgressStream`).
+- Added: Playback controls on `BetterPlayerFeedController` (`play`, `pause`, `togglePlay`, `isPlaying`, `activeController`) and dynamic `autoPlay` property.
+- Added: Feed navigation helpers (`jumpTo`, `next`, `previous`) and collection helpers (`add`, `addAll`, positional `removeAt`, `retry` with default active index) on `BetterPlayerFeedController`.
+- Fixed: Wired `PlayerFeedConfiguration.autoPlay` to feed playback and added `PlayerFeedConfiguration.copyWith`.
+- Fixed: Resolved byte truncation bug in `BetterPlayerClearKeyUtils.generateKey` preserving leading zero bytes in 16-byte DRM keys.
+- Fixed: Decoded network subtitles as UTF-8 via response bytes to prevent Latin-1 encoding corruption, and guarded against HTTP error response bodies.
+- Fixed: `BetterPlayerPool` active index protection during slot eviction, failed lease slot reuse, and concurrent bind state tracking.
+- Updated: Bumped federated sub-packages: `better_player_android` to `^1.12.0`, `better_player_ios` to `^1.12.0`, `better_player_macos` to `^1.7.0`, and `better_player_web` to `^1.5.0`.
+
+## 1.33.0
+- Added: Feed error handling with `PlayerFeedConfiguration.errorBuilder`, localized `PlayerFeedErrorView`, and `BetterPlayerFeedController.retry`.
+- Added: Feed list mutation methods on `BetterPlayerFeedController` (`insertDataSources`, `removeAt`, `replaceAt`, `replaceAll`) with stable item identifiers and `PageView` reactivity.
+- Added: Dynamic slot recycling and index shifting support in `BetterPlayerPool` via `releaseItem` and `reindex`.
+- Added: Quality of Experience (QoE) telemetry on `BetterPlayerFeedController.metricsStream` tracking time to first frame, preloading state, rebuffering stalls, and errors.
+- Fixed: Pooled feed slots no longer stay broken after a failed data source setup, with slots recovering cleanly on retry.
+- Added: Unit test coverage for `PlayerEngineController`, `PlayerClosedCaption`, and all core controller extensions (`PlayerDataSourceExtension`, `PlayerEventsExtension`, `PlayerPlaybackExtension`, `PlayerPlaylistExtension`, `PlayerSubtitleExtension`, `PlayerTrackExtension`, `PlayerTranslationsExtension`, `PlayerViewStateExtension`).
+- Updated: Replaced legacy `package:flutter/material.dart` and `cupertino.dart` imports with `package:material_ui` and `package:cupertino_ui` across controls and test suites.
+- Updated: Aligned `packages/better_player` analysis options with root `analysis_options.yaml`, enabling strict lint rules including `unawaited_futures`, `avoid_catches_without_on_clauses`, and typed function callbacks while resolving issues across controls, HLS parsing, data sources, and tests.
+- Updated: Resolved static analysis lints and enabled stricter rules across example app and platform packages.
+- Updated: Bumped federated sub-packages: `better_player_platform_interface` to `^1.7.1`, `better_player_android` to `^1.11.0`, `better_player_ios` to `^1.11.1`, `better_player_linux` to `^1.0.2`, `better_player_macos` to `^1.6.1`, `better_player_web` to `^1.4.1`, and `better_player_windows` to `^1.4.2`.
 
 ## 1.32.0
 - Added: Native AirPlay and Remote Playback support across iOS, macOS, and Web with top-bar route picker controls, `PlayerControlsConfiguration.enableAirPlay`, `BetterPlayerController.showAirPlayPicker()`, `BetterPlayerController.isExternalPlaybackSupported`, and `PlayerEventType.externalPlaybackChanged`.
@@ -927,6 +979,7 @@
 
 ## 0.0.1
 * Initial release.
+
 
 
 

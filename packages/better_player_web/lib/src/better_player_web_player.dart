@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
+
 import 'package:better_player_platform_interface/better_player_platform_interface.dart';
 import 'package:better_player_web/src/shaka_player.dart';
 import 'package:flutter/services.dart';
@@ -12,6 +14,7 @@ class BetterPlayerWebPlayer {
     required this.viewId,
     required this.onLog,
     @visibleForTesting ShakaPlayer? shakaPlayer,
+    // Visible for testing parameter assigns directly to private backing field.
     // ignore: prefer_initializing_formals
   }) : _shakaPlayer = shakaPlayer;
 
@@ -30,6 +33,8 @@ class BetterPlayerWebPlayer {
   @visibleForTesting
   Duration? overriddenDuration;
 
+  final List<web.HTMLElement> _containers = [];
+
   final StreamController<bool> _externalPlaybackController =
       StreamController<bool>.broadcast();
   bool _isExternalPlaybackActive = false;
@@ -38,6 +43,31 @@ class BetterPlayerWebPlayer {
   Stream<bool> get externalPlaybackEvents => _externalPlaybackController.stream;
 
   Stream<VideoEvent> get events => _eventController.stream;
+
+  void _safeEmitEvent(VideoEvent event) {
+    if (_disposed || _eventController.isClosed) return;
+    _eventController.add(event);
+  }
+
+  void attachToContainer(web.HTMLElement container) {
+    _containers.removeWhere((c) => !c.isConnected);
+    _containers.add(container);
+    final jsNode = videoElement as JSObject;
+    if (jsNode.has('nodeType')) {
+      container.appendChild(videoElement);
+    }
+  }
+
+  void onViewDisposed() {
+    if (_containers.length > 1) {
+      _containers.removeLast();
+      final active = _containers.last;
+      final jsNode = videoElement as JSObject;
+      if (jsNode.has('nodeType')) {
+        active.appendChild(videoElement);
+      }
+    }
+  }
 
   Future<void> initialize({web.HTMLVideoElement? videoElement}) async {
     _eventController = StreamController<VideoEvent>.broadcast();
@@ -48,21 +78,31 @@ class BetterPlayerWebPlayer {
     this.videoElement.setAttribute('playsinline', '');
     this.videoElement.setAttribute('webkit-playsinline', '');
 
-    shaka.polyfill.installAll();
+    final shakaNamespace = shaka;
+    if (shakaNamespace != null) {
+      shakaNamespace.polyfill.installAll();
 
-    if (_shakaPlayer == null) {
-      final player = ShakaPlayer();
-      _shakaPlayer = player;
-      await player.attach(this.videoElement).toDart;
-      _applyDefaultConfiguration();
-    } else {
-      final jsPlayer = _shakaPlayer! as JSObject;
-      if (jsPlayer.has('attach')) {
-        await _shakaPlayer!.attach(this.videoElement).toDart;
-      }
-      if (jsPlayer.has('configure')) {
+      if (_shakaPlayer == null) {
+        final player = ShakaPlayer();
+        _shakaPlayer = player;
+        await player.attach(this.videoElement).toDart;
         _applyDefaultConfiguration();
+      } else {
+        final jsPlayer = _shakaPlayer! as JSObject;
+        if (jsPlayer.has('attach')) {
+          await _shakaPlayer!.attach(this.videoElement).toDart;
+        }
+        if (jsPlayer.has('configure')) {
+          _applyDefaultConfiguration();
+        }
       }
+    } else {
+      onLog(
+        message:
+            'Shaka Player script not found in DOM. '
+            'Falling back to native HTML5 <video> playback.',
+        levelIndex: 2,
+      );
     }
 
     _attachListeners();
@@ -175,7 +215,7 @@ class BetterPlayerWebPlayer {
                 ? Duration.zero
                 : Duration(milliseconds: (raw * 1000).toInt()));
 
-        _eventController.add(
+        _safeEmitEvent(
           VideoEvent(
             eventType: VideoEventType.initialized,
             key: _currentKey,
@@ -192,7 +232,7 @@ class BetterPlayerWebPlayer {
     videoElement.addEventListener(
       'ended',
       ((web.Event _) {
-        _eventController.add(
+        _safeEmitEvent(
           VideoEvent(eventType: VideoEventType.completed, key: _currentKey),
         );
       }).toJS,
@@ -206,9 +246,9 @@ class BetterPlayerWebPlayer {
       ((web.Event _) {
         bufferingTimer?.cancel();
         bufferingTimer = Timer(const Duration(milliseconds: 200), () {
-          if (_disposed) return;
+          if (_disposed || _eventController.isClosed) return;
           isBuffering = true;
-          _eventController.add(
+          _safeEmitEvent(
             VideoEvent(
               eventType: VideoEventType.bufferingStart,
               key: _currentKey,
@@ -224,7 +264,7 @@ class BetterPlayerWebPlayer {
         bufferingTimer?.cancel();
         if (isBuffering) {
           isBuffering = false;
-          _eventController.add(
+          _safeEmitEvent(
             VideoEvent(
               eventType: VideoEventType.bufferingEnd,
               key: _currentKey,
@@ -290,7 +330,7 @@ class BetterPlayerWebPlayer {
     videoElement.addEventListener(
       'play',
       ((web.Event _) {
-        _eventController.add(
+        _safeEmitEvent(
           VideoEvent(eventType: VideoEventType.play, key: _currentKey),
         );
       }).toJS,
@@ -299,7 +339,7 @@ class BetterPlayerWebPlayer {
     videoElement.addEventListener(
       'pause',
       ((web.Event _) {
-        _eventController.add(
+        _safeEmitEvent(
           VideoEvent(eventType: VideoEventType.pause, key: _currentKey),
         );
       }).toJS,
@@ -311,7 +351,7 @@ class BetterPlayerWebPlayer {
         final now = DateTime.now();
         if (now.difference(_lastSeekUpdate).inMilliseconds > 200) {
           _lastSeekUpdate = now;
-          _eventController.add(
+          _safeEmitEvent(
             VideoEvent(
               eventType: VideoEventType.seek,
               key: _currentKey,
@@ -327,7 +367,7 @@ class BetterPlayerWebPlayer {
     videoElement.addEventListener(
       'resize',
       ((web.Event _) {
-        _eventController.add(
+        _safeEmitEvent(
           VideoEvent(
             eventType: VideoEventType.changedSize,
             key: _currentKey,
@@ -343,7 +383,7 @@ class BetterPlayerWebPlayer {
     videoElement.addEventListener(
       'enterpictureinpicture',
       ((web.Event _) {
-        _eventController.add(
+        _safeEmitEvent(
           VideoEvent(eventType: VideoEventType.pipStart, key: _currentKey),
         );
       }).toJS,
@@ -352,7 +392,7 @@ class BetterPlayerWebPlayer {
     videoElement.addEventListener(
       'leavepictureinpicture',
       ((web.Event _) {
-        _eventController.add(
+        _safeEmitEvent(
           VideoEvent(eventType: VideoEventType.pipStop, key: _currentKey),
         );
       }).toJS,
@@ -379,7 +419,10 @@ class BetterPlayerWebPlayer {
       tracks.addEventListener(
         'addtrack',
         ((web.Event event) {
-          final track = (event as dynamic).track as web.TextTrack?;
+          final eventObj = event as JSObject;
+          final track = eventObj.has('track')
+              ? eventObj.getProperty<web.TextTrack?>('track'.toJS)
+              : null;
           if (track != null) {
             attachCueListener(track);
           }
@@ -421,7 +464,7 @@ class BetterPlayerWebPlayer {
         }
       }
     }
-    _eventController.add(
+    _safeEmitEvent(
       VideoEvent(
         eventType: VideoEventType.captionUpdate,
         captions: captions,
@@ -448,7 +491,7 @@ class BetterPlayerWebPlayer {
         ),
       );
     }
-    _eventController.add(
+    _safeEmitEvent(
       VideoEvent(
         eventType: VideoEventType.bufferingUpdate,
         key: _currentKey,
@@ -461,38 +504,81 @@ class BetterPlayerWebPlayer {
     _currentKey = dataSource.key;
     overriddenDuration = dataSource.overriddenDuration;
 
-    final config = buildShakaConfig(dataSource);
-    if (config != null) {
-      _shakaPlayer!.configure(config);
+    final resetConfig =
+        {
+              'drm': {
+                'servers': <String, dynamic>{},
+                'advanced': <String, dynamic>{},
+                'clearKeys': <String, dynamic>{},
+              },
+              'abr': {'enabled': true},
+            }.jsify()!
+            as JSObject;
+    final jsPlayer = _shakaPlayer != null ? _shakaPlayer! as JSObject : null;
+    if (jsPlayer != null && jsPlayer.has('configure')) {
+      _shakaPlayer!.configure(resetConfig);
+      final config = buildShakaConfig(dataSource);
+      if (config != null) {
+        _shakaPlayer!.configure(config);
+      }
     }
 
     _clearRequestFilter();
-    if (dataSource.headers != null && dataSource.headers!.isNotEmpty) {
-      _attachRequestFilter(dataSource.headers!);
+    final drm = dataSource.drmConfiguration;
+    final licenseHeaders = <String, String>{
+      if (drm?.headers != null) ...drm!.headers!,
+      if (drm?.token != null) 'Authorization': 'Bearer ${drm!.token}',
+    };
+    final allHeaders = dataSource.headers ?? const <String, String>{};
+    if (allHeaders.isNotEmpty || licenseHeaders.isNotEmpty) {
+      _attachRequestFilter(
+        allHeaders,
+        licenseHeaders.isEmpty ? null : licenseHeaders,
+      );
     }
 
     final uri =
         dataSource.uri ??
         (dataSource.asset != null ? 'assets/${dataSource.asset}' : '');
-    try {
-      await _shakaPlayer!.load(uri.toJS).toDart;
-      onLog(
-        message: 'BetterPlayerWebPlayer: data source loaded',
-        levelIndex: 1,
-      );
-    } catch (e) {
-      onLog(
-        message: 'BetterPlayerWebPlayer: failed to load data source: $e',
-        levelIndex: 3,
-      );
-      if (!_disposed && !_eventController.isClosed) {
-        _eventController.addError(
-          PlatformException(
-            code: 'SHAKA_LOAD_ERROR',
-            message: 'Failed to load video: $e',
-          ),
+    if (_shakaPlayer != null) {
+      try {
+        await _shakaPlayer!.load(uri.toJS).toDart;
+        onLog(
+          message: 'BetterPlayerWebPlayer: data source loaded',
+          levelIndex: 1,
+        );
+      } on Object catch (e) {
+        onLog(
+          message: 'BetterPlayerWebPlayer: failed to load data source: $e',
+          levelIndex: 3,
+        );
+        if (!_disposed && !_eventController.isClosed) {
+          _eventController.addError(
+            PlatformException(
+              code: 'SHAKA_LOAD_ERROR',
+              message: 'Failed to load video: $e',
+            ),
+          );
+        }
+      }
+    } else {
+      if (dataSource.drmConfiguration != null) {
+        throw StateError(
+          'DRM playback on Web requires Shaka Player. '
+          'Add the Shaka Player script tag to your web/index.html.',
         );
       }
+      final jsVideo = videoElement as JSObject;
+      if (jsVideo.has('src')) {
+        videoElement.src = uri;
+      }
+      if (jsVideo.has('load')) {
+        videoElement.load();
+      }
+      onLog(
+        message: 'BetterPlayerWebPlayer: data source loaded natively',
+        levelIndex: 1,
+      );
     }
   }
 
@@ -503,6 +589,7 @@ class BetterPlayerWebPlayer {
 
     final servers = <String, String>{};
     final advanced = <String, Object>{};
+    final clearKeys = <String, String>{};
 
     final securityLevel = _mapDrmSecurityLevel(drm.drmSecurityLevel);
 
@@ -528,7 +615,16 @@ class BetterPlayerWebPlayer {
           };
         }
       case DrmType.clearKey:
-      // ClearKey support could be added here parsing drm.clearKey JSON string
+        if (drm.licenseUrl != null) {
+          servers['org.w3.clearkey'] = drm.licenseUrl!;
+        }
+        if (drm.headers != null && drm.headers!.isNotEmpty) {
+          advanced['org.w3.clearkey'] = {'licenseRequestHeaders': drm.headers!};
+        }
+        if (drm.clearKey != null) {
+          final parsed = _parseClearKeys(drm.clearKey!);
+          clearKeys.addAll(parsed);
+        }
       case DrmType.token:
         if (drm.licenseUrl != null) {
           servers['com.widevine.alpha'] = drm.licenseUrl!;
@@ -541,15 +637,66 @@ class BetterPlayerWebPlayer {
           };
         }
       case null:
+        if (drm.licenseUrl != null) {
+          servers['com.widevine.alpha'] = drm.licenseUrl!;
+        }
+        if (drm.certificateUrl != null) {
+          servers['com.apple.fps'] = drm.licenseUrl ?? '';
+          advanced['com.apple.fps'] = {
+            'serverCertificateUri': drm.certificateUrl!,
+          };
+        }
+        if (drm.clearKey != null) {
+          final parsed = _parseClearKeys(drm.clearKey!);
+          clearKeys.addAll(parsed);
+        }
     }
 
     return {
           'drm': {
             'servers': servers,
             'advanced': advanced,
+            if (clearKeys.isNotEmpty) 'clearKeys': clearKeys,
           },
         }.jsify()!
         as JSObject;
+  }
+
+  Map<String, String> _parseClearKeys(String raw) {
+    final result = <String, String>{};
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map) {
+        if (decoded.containsKey('keys') && decoded['keys'] is List) {
+          for (final item in decoded['keys'] as List) {
+            if (item is Map && item['kid'] != null && item['k'] != null) {
+              final kidHex = _base64ToHex(item['kid'].toString());
+              final kHex = _base64ToHex(item['k'].toString());
+              if (kidHex != null && kHex != null) {
+                result[kidHex] = kHex;
+              }
+            }
+          }
+        } else {
+          for (final entry in decoded.entries) {
+            result[entry.key.toString()] = entry.value.toString();
+          }
+        }
+      }
+    } on Object catch (_) {}
+    return result;
+  }
+
+  String? _base64ToHex(String source) {
+    try {
+      final normalized = base64.normalize(
+        source.replaceAll('-', '+').replaceAll('_', '/'),
+      );
+      final bytes = base64.decode(normalized);
+      return bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+    } on Object catch (_) {
+      return null;
+    }
   }
 
   void _clearRequestFilter() {
@@ -567,17 +714,31 @@ class BetterPlayerWebPlayer {
     }
   }
 
-  void _attachRequestFilter(Map<String, String?> headers) {
+  void _attachRequestFilter(
+    Map<String, String?> headers, [
+    Map<String, String>? licenseHeaders,
+  ]) {
     final filter = ((JSNumber type, JSObject request) {
+      if (!request.has('headers')) return;
       final requestHeaders = request['headers']! as JSObject;
       for (final entry in headers.entries) {
         if (entry.value != null) {
           requestHeaders[entry.key] = entry.value!.toJS;
         }
       }
+      if (licenseHeaders != null && type.toDartInt == 2) {
+        for (final entry in licenseHeaders.entries) {
+          requestHeaders[entry.key] = entry.value.toJS;
+        }
+      }
     }).toJS;
     _activeRequestFilter = filter;
-    _shakaPlayer!.getNetworkingEngine().registerRequestFilter(filter);
+    if (_shakaPlayer != null) {
+      final jsPlayer = _shakaPlayer! as JSObject;
+      if (jsPlayer.has('getNetworkingEngine')) {
+        _shakaPlayer!.getNetworkingEngine().registerRequestFilter(filter);
+      }
+    }
   }
 
   bool? get _isPaused {
@@ -589,7 +750,9 @@ class BetterPlayerWebPlayer {
           return val.toDart;
         }
       }
-    } catch (_) {}
+    } on Object {
+      // Ignored.
+    }
     return null;
   }
 
@@ -603,13 +766,19 @@ class BetterPlayerWebPlayer {
               'BetterPlayerWebPlayer: videoElement.play() promise rejected: $err',
           levelIndex: 3,
         );
+        _safeEmitEvent(
+          VideoEvent(eventType: VideoEventType.pause, key: _currentKey),
+        );
         return null;
       });
-    } catch (e) {
+    } on Object catch (e) {
       onLog(
         message:
             'BetterPlayerWebPlayer: videoElement.play() threw exception: $e',
         levelIndex: 3,
+      );
+      _safeEmitEvent(
+        VideoEvent(eventType: VideoEventType.pause, key: _currentKey),
       );
     }
   }
@@ -619,8 +788,17 @@ class BetterPlayerWebPlayer {
     videoElement.pause();
   }
 
-  void setVolume(double volume) => videoElement.volume = volume;
+  void setVolume(double volume) {
+    videoElement.volume = volume;
+    videoElement.muted = volume == 0;
+  }
+
+  // Setter syntax is avoided to allow mocking in Mocktail unit tests.
+  // ignore: use_setters_to_change_properties
   void setSpeed(double speed) => videoElement.playbackRate = speed;
+
+  // Setter syntax is avoided to allow mocking in Mocktail unit tests.
+  // ignore: use_setters_to_change_properties
   void setLooping(bool looping) => videoElement.loop = looping;
 
   void seekTo(Duration position) {
@@ -635,6 +813,9 @@ class BetterPlayerWebPlayer {
   }
 
   DateTime? getAbsolutePosition() {
+    if (_shakaPlayer == null) return null;
+    final jsPlayer = _shakaPlayer! as JSObject;
+    if (!jsPlayer.has('isLive')) return null;
     if (!_shakaPlayer!.isLive().toDart) return null;
     final dateObj = _shakaPlayer!.getPlayheadTimeAsDate();
     if (dateObj == null) return null;
@@ -644,12 +825,13 @@ class BetterPlayerWebPlayer {
       if (jsNum == null) return null;
       final ms = jsNum.toDartInt;
       return DateTime.fromMillisecondsSinceEpoch(ms);
-    } catch (_) {
+    } on Object {
       return null;
     }
   }
 
   void setTrackParameters({int? width, int? height, int? bitrate}) {
+    if (_shakaPlayer == null) return;
     if ((width == null || width == 0) &&
         (height == null || height == 0) &&
         (bitrate == null || bitrate == 0)) {
@@ -693,6 +875,61 @@ class BetterPlayerWebPlayer {
       );
       _shakaPlayer!.selectVariantTrack(best, true.toJS);
     }
+  }
+
+  List<Map<String, dynamic>> getAudioTracks() {
+    if (_shakaPlayer == null) return const <Map<String, dynamic>>[];
+    final jsPlayer = _shakaPlayer as JSObject?;
+    if (jsPlayer == null) return const <Map<String, dynamic>>[];
+
+    final results = <Map<String, dynamic>>[];
+    final seenLanguages = <String>{};
+
+    if (jsPlayer.has('getAudioLanguagesAndRoles')) {
+      final langs = _shakaPlayer!.getAudioLanguagesAndRoles().toDart;
+      var index = 0;
+      for (final item in langs) {
+        final lang = (item['language'] as JSString?)?.toDart ?? '';
+        final role = (item['role'] as JSString?)?.toDart ?? '';
+        final label = (item['label'] as JSString?)?.toDart;
+        final key = '$lang:$role';
+        if (lang.isNotEmpty && !seenLanguages.contains(key)) {
+          seenLanguages.add(key);
+          results.add(<String, dynamic>{
+            'index': index,
+            'label':
+                label ??
+                (role.isNotEmpty ? '$lang ($role)' : lang.toUpperCase()),
+            'language': lang,
+          });
+          index++;
+        }
+      }
+    }
+
+    if (results.isEmpty && jsPlayer.has('getVariantTracks')) {
+      final tracks = _shakaPlayer!.getVariantTracks().toDart;
+      var index = 0;
+      for (final track in tracks) {
+        final lang = (track['language'] as JSString?)?.toDart ?? '';
+        final label = (track['label'] as JSString?)?.toDart;
+        final mime =
+            (track['audioMimeType'] as JSString?)?.toDart ??
+            (track['mimeType'] as JSString?)?.toDart;
+        if (lang.isNotEmpty && !seenLanguages.contains(lang)) {
+          seenLanguages.add(lang);
+          results.add(<String, dynamic>{
+            'index': index,
+            'label': label ?? lang.toUpperCase(),
+            'language': lang,
+            'mimeType': mime,
+          });
+          index++;
+        }
+      }
+    }
+
+    return results;
   }
 
   void setAudioTrack({String? language, int? index}) {
@@ -744,12 +981,13 @@ class BetterPlayerWebPlayer {
     }
   }
 
-  List<JSObject> getTextTracks() => _shakaPlayer!.getTextTracks().toDart;
+  List<JSObject> getTextTracks() =>
+      _shakaPlayer != null ? _shakaPlayer!.getTextTracks().toDart : const [];
 
-  void selectTextTrack(JSObject track) => _shakaPlayer!.selectTextTrack(track);
+  void selectTextTrack(JSObject track) => _shakaPlayer?.selectTextTrack(track);
 
   Future<void> enablePictureInPicture() async {
-    if (!web.document.pictureInPictureEnabled) return;
+    if (!isPictureInPictureSupported()) return;
     await videoElement.requestPictureInPicture().toDart;
   }
 
@@ -759,7 +997,12 @@ class BetterPlayerWebPlayer {
   }
 
   bool isPictureInPictureSupported() {
-    return web.document.pictureInPictureEnabled;
+    final docJs = web.document as JSObject;
+    if (!docJs.has('pictureInPictureEnabled')) return false;
+    final enabled = docJs.getProperty<JSAny?>('pictureInPictureEnabled'.toJS);
+    return enabled != null &&
+        enabled.isA<JSBoolean>() &&
+        (enabled as JSBoolean).toDart;
   }
 
   Future<void> dispose() async {
@@ -768,6 +1011,17 @@ class BetterPlayerWebPlayer {
     }
     _disposed = true;
     _clearRequestFilter();
+    _containers.clear();
+    final jsVideo = videoElement as JSObject;
+    if (jsVideo.has('pause')) {
+      videoElement.pause();
+    }
+    if (jsVideo.has('removeAttribute')) {
+      videoElement.removeAttribute('src');
+    }
+    if (jsVideo.has('load')) {
+      videoElement.load();
+    }
     if (_shakaPlayer != null) {
       await _shakaPlayer!.destroy().toDart;
     }
@@ -787,13 +1041,17 @@ class BetterPlayerWebPlayer {
             await (promptResult as JSPromise<JSAny?>).toDart;
             return;
           }
-        } catch (_) {}
+        } on Object {
+          // Ignored.
+        }
       }
     }
     if (jsVideo.has('webkitShowPlaybackTargetPicker')) {
       try {
         jsVideo.callMethod('webkitShowPlaybackTargetPicker'.toJS);
-      } catch (_) {}
+      } on Object {
+        // Ignored.
+      }
     }
   }
 
@@ -863,6 +1121,8 @@ video::cue {
           doc.head?.appendChild(style);
         }
       }
-    } catch (_) {}
+    } on Object {
+      // Ignored.
+    }
   }
 }
